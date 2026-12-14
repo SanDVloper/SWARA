@@ -19,3 +19,10 @@
   - Membuat `ItemModel`, `ListingRepository` (upload foto ke Supabase Storage `item-photos`, CRUD `items`, dan draft lokal `SharedPreferences`), `ListingProvider`, serta `UploadItemScreen` (kamera/galeri, GPS lokasi, survey dinamis, validasi catatan minus, & logistik otomatis).
   - File diubah: `lib/features/listing/models/item_model.dart`, `lib/features/listing/repositories/listing_repository.dart`, `lib/features/listing/providers/listing_provider.dart`, `lib/features/listing/screens/upload_item_screen.dart`, `docs/ai-log/Adiwidya.md`
 - **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji di HP & memahami alur UI -> Provider -> Repository]
+
+### 2026-12-14 | T11 - Etalase Barang Saya Screen
+- **Prompt Asli:** "lanjut" (melanjutkan ke T11 setelah PR T10 dibuat)
+- **Tindakan Agen:**
+  - Membuat `MyItemsScreen` pada branch `feat/T11-my-items` untuk menampilkan daftar barang milik sendiri dengan state Loading/Empty/Error/Success, indikator status (`available`, `reserved`, `completed`), serta aksi edit/hapus yang terkunci otomatis saat status `reserved`.
+  - File diubah: `lib/features/listing/screens/my_items_screen.dart`, `docs/ai-log/Adiwidya.md`
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji di HP & memahami alur UI -> Provider -> Repository]

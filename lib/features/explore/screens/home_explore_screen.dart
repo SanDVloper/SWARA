@@ -97,17 +97,7 @@ class _HomeExploreScreenState extends State<HomeExploreScreen> {
   }
 
   void _openItemDetail(ExploreItem item) {
-    if (AppRoutes.routes.containsKey(AppRoutes.itemDetail)) {
-      Navigator.of(context).pushNamed(AppRoutes.itemDetail, arguments: item);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Detail "${item.title}" akan tersedia pada Task T08.',
-          ),
-        ),
-      );
-    }
+    Navigator.of(context).pushNamed(AppRoutes.itemDetail, arguments: item);
   }
 
   @override

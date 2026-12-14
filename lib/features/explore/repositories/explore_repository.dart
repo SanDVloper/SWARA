@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/features/explore/models/explore_filter.dart';
 import 'package:swara/features/explore/models/explore_item.dart';
+import 'package:swara/features/explore/models/public_owner_profile.dart';
 
 /// Hasil resolusi lokasi GPS pengguna beserta status fallback jika izin ditolak.
 class LocationResult {
@@ -176,5 +177,38 @@ class ExploreRepository {
   }) {
     final meters = Geolocator.distanceBetween(fromLat, fromLng, toLat, toLng);
     return meters / 1000.0;
+  }
+
+  /// Mengambil detail terbaru 1 barang berdasarkan `id` dari tabel `public.items`.
+  Future<ExploreItem?> fetchItemById(String itemId) async {
+    if (!SupabaseConfig.isConfigured) {
+      throw Exception(
+        'Koneksi Supabase belum aktif. Pastikan file .env sudah diisi dengan benar.',
+      );
+    }
+
+    final response = await SupabaseConfig.client
+        .from('items')
+        .select()
+        .eq('id', itemId)
+        .maybeSingle();
+
+    if (response == null) return null;
+    return ExploreItem.fromJson(response);
+  }
+
+  /// Mengambil profil publik pemilik barang dari view `public.public_profiles`
+  /// (menjamin TTL, alamat lengkap, no. HP & dokumen KYC tidak pernah diambil).
+  Future<PublicOwnerProfile?> fetchPublicOwnerProfile(String ownerId) async {
+    if (!SupabaseConfig.isConfigured || ownerId.isEmpty) return null;
+
+    final response = await SupabaseConfig.client
+        .from('public_profiles')
+        .select('id, full_name, city_label, kyc_status')
+        .eq('id', ownerId)
+        .maybeSingle();
+
+    if (response == null) return null;
+    return PublicOwnerProfile.fromJson(response);
   }
 }

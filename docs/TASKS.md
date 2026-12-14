@@ -39,7 +39,7 @@ Setiap anggota bertanggung jawab penuh atas alur **Screen → Provider → Repos
 |---|---|---|---|---|---|
 | **T06** | Beranda / Explore Screen (*Golden Screen*) + Search & Filter Biasa (kategori, mode transaksi, rentang harga, lokasi) | Guntur | `lib/features/explore/` | Feed 2 kolom pakai `SwaraProductCard` (maks 4 info); state Loading/Empty/Error berjalan; hanya tampilkan barang `available`. | `DONE` |
 | **T07** | Peta Lokasi Lokal berbasis GPS (`geolocator` + `flutter_map` OpenStreetMap) | Guntur | `lib/features/explore/screens/map_screen.dart` | Izin GPS ditangani rapi (termasuk fallback jika ditolak); marker barang tampil di peta dengan estimasi jarak. | `DONE` |
-| **T08** | Detail Barang Screen (foto `Hero`, hasil *Validation Survey* per kategori, indikator Ekspedisi+Escrow / COD, privasi pemilik) | Guntur | `lib/features/explore/screens/item_detail_screen.dart` | Data pribadi pemilik (TTL, alamat jalan, no HP) tersembunyi; tombol aksi mengarah ke Ajukan Penawaran & Chat. | `TODO` |
+| **T08** | Detail Barang Screen (foto `Hero`, hasil *Validation Survey* per kategori, indikator Ekspedisi+Escrow / COD, privasi pemilik) | Guntur | `lib/features/explore/screens/item_detail_screen.dart` | Data pribadi pemilik (TTL, alamat jalan, no HP) tersembunyi; tombol aksi mengarah ke Ajukan Penawaran & Chat. | `DONE` |
 
 #### Modul Listing & Validation Survey (PIC: Adiwidya)
 | ID | Task | PIC | File / Folder Utama | Acceptance Criteria | Status |

@@ -1,30 +1,97 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:swara/main.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:swara/app.dart';
+import 'package:swara/core/utils/business_rules.dart';
+import 'package:swara/core/utils/currency_formatter.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  group('BusinessRules SWARA V1', () {
+    test('deteksi usia di bawah 17 tahun dan batas transaksi Rp 500.000', () {
+      final today = DateTime(2026, 12, 14);
+      final under17Birth = DateTime(2010, 5, 10);
+      final adultBirth = DateTime(2005, 5, 10);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+      expect(BusinessRules.isUnder17(under17Birth, now: today), isTrue);
+      expect(BusinessRules.isUnder17(adultBirth, now: today), isFalse);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      expect(
+        BusinessRules.isAllowedForAge(
+          isUnder17User: true,
+          transactionValue: 500000,
+        ),
+        isTrue,
+      );
+      expect(
+        BusinessRules.isAllowedForAge(
+          isUnder17User: true,
+          transactionValue: 500001,
+        ),
+        isFalse,
+      );
+      expect(
+        BusinessRules.isAllowedForAge(
+          isUnder17User: false,
+          transactionValue: 2000000,
+        ),
+        isTrue,
+      );
+    });
+
+    test('klasifikasi otomatis logistik Ekspedisi vs COD', () {
+      expect(
+        BusinessRules.determineLogisticsType(weightKg: 2.0, isBulky: false),
+        'ekspedisi',
+      );
+      expect(
+        BusinessRules.determineLogisticsType(weightKg: 6.5, isBulky: false),
+        'cod',
+      );
+      expect(
+        BusinessRules.determineLogisticsType(weightKg: 1.5, isBulky: true),
+        'cod',
+      );
+    });
+
+    test('peringatan ketimpangan nilai barter di atas 20%', () {
+      expect(
+        BusinessRules.hasSignificantValueGap(
+          offeredValue: 250000,
+          targetValue: 300000,
+        ),
+        isFalse,
+      );
+      expect(
+        BusinessRules.hasSignificantValueGap(
+          offeredValue: 200000,
+          targetValue: 300000,
+        ),
+        isTrue,
+      );
+    });
+
+    test('format mata uang Rupiah', () {
+      expect(CurrencyFormatter.formatRupiah(280000), 'Rp 280.000');
+      expect(CurrencyFormatter.formatEstimated(280000), 'Est. Rp 280.000');
+    });
+  });
+
+  testWidgets('SwaraApp menampilkan 4 tab navigasi utama', (tester) async {
+    await tester.pumpWidget(const SwaraApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('SWARA'), findsOneWidget);
+    expect(find.text('Beranda'), findsOneWidget);
+    expect(find.text('Upload'), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.text('Profil'), findsOneWidget);
+
+    // Pindah ke tab Upload untuk cek transisi AnimatedSwitcher
+    await tester.tap(find.text('Upload'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upload & Validation Survey'), findsWidgets);
   });
 }

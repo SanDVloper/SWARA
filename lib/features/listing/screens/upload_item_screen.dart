@@ -255,14 +255,13 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: _photos.length,
-                  separatorBuilder: (_, __) =>
+                  separatorBuilder: (_, _) =>
                       const SizedBox(width: AppSpacing.sm),
                   itemBuilder: (context, index) {
                     return Stack(
                       children: [
                         ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(AppSpacing.radiusMd),
+                          borderRadius: AppSpacing.inputRadius,
                           child: Image.file(
                             File(_photos[index].path),
                             width: 88,
@@ -316,7 +315,7 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
             Text('Kategori', style: textTheme.labelMedium),
             const SizedBox(height: AppSpacing.xs),
             DropdownButtonFormField<String>(
-              value: _selectedCategory,
+              initialValue: _selectedCategory,
               items: SurveySchema.supportedCategories
                   .map(
                     (cat) => DropdownMenuItem(

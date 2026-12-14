@@ -93,15 +93,7 @@ class _HomeExploreScreenState extends State<HomeExploreScreen> {
   }
 
   void _openMapScreen() {
-    if (AppRoutes.routes.containsKey(AppRoutes.map)) {
-      Navigator.of(context).pushNamed(AppRoutes.map);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Peta Lokasi GPS akan tersedia pada Task T07.'),
-        ),
-      );
-    }
+    Navigator.of(context).pushNamed(AppRoutes.map);
   }
 
   void _openItemDetail(ExploreItem item) {

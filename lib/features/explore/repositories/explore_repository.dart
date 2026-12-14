@@ -1,16 +1,36 @@
 import 'dart:convert';
 
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/features/explore/models/explore_filter.dart';
 import 'package:swara/features/explore/models/explore_item.dart';
 
+/// Hasil resolusi lokasi GPS pengguna beserta status fallback jika izin ditolak.
+class LocationResult {
+  const LocationResult({
+    required this.lat,
+    required this.lng,
+    required this.isFallback,
+    required this.statusMessage,
+  });
+
+  final double lat;
+  final double lng;
+  final bool isFallback;
+  final String statusMessage;
+}
+
 /// Lapisan Repository untuk modul Explore (T06–T08).
 ///
 /// Satu-satunya tempat di modul `explore` yang berkomunikasi langsung dengan
-/// Supabase (`public.items`) dan `SharedPreferences` (cache preferensi filter).
+/// Supabase (`public.items`), `Geolocator` (GPS), dan `SharedPreferences`.
 class ExploreRepository {
   static const String _filterPrefsKey = 'swara_explore_last_filter';
+
+  /// Koordinat default (Singaraja, Buleleng) jika GPS tidak aktif / izin ditolak.
+  static const double defaultLat = -8.1120;
+  static const double defaultLng = 115.0882;
 
   /// Mengambil daftar barang berstatus `'available'` dari Supabase sesuai filter.
   Future<List<ExploreItem>> fetchAvailableItems(ExploreFilter filter) async {
@@ -81,5 +101,80 @@ class ExploreRepository {
       // Gunakan filter default jika cache lokal rusak.
     }
     return const ExploreFilter();
+  }
+
+  /// Mendapatkan posisi GPS pengguna dengan penanganan izin dan fallback otomatis
+  /// ke Singaraja, Buleleng jika layanan GPS mati atau izin lokasi ditolak.
+  Future<LocationResult> resolveUserLocation() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        return const LocationResult(
+          lat: defaultLat,
+          lng: defaultLng,
+          isFallback: true,
+          statusMessage:
+              'Layanan GPS tidak aktif. Menampilkan area default (Singaraja, Buleleng).',
+        );
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.denied) {
+        return const LocationResult(
+          lat: defaultLat,
+          lng: defaultLng,
+          isFallback: true,
+          statusMessage:
+              'Izin lokasi ditolak. Menampilkan area default (Singaraja, Buleleng).',
+        );
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        return const LocationResult(
+          lat: defaultLat,
+          lng: defaultLng,
+          isFallback: true,
+          statusMessage:
+              'Izin lokasi ditolak permanen. Aktifkan di Pengaturan untuk jarak akurat.',
+        );
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+
+      return LocationResult(
+        lat: position.latitude,
+        lng: position.longitude,
+        isFallback: false,
+        statusMessage: 'Lokasi GPS aktif.',
+      );
+    } catch (_) {
+      return const LocationResult(
+        lat: defaultLat,
+        lng: defaultLng,
+        isFallback: true,
+        statusMessage:
+            'Gagal membaca GPS. Menampilkan area default (Singaraja, Buleleng).',
+      );
+    }
+  }
+
+  /// Menghitung estimasi jarak (dalam kilometer) antara dua koordinat.
+  double calculateDistanceKm({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+  }) {
+    final meters = Geolocator.distanceBetween(fromLat, fromLng, toLat, toLng);
+    return meters / 1000.0;
   }
 }

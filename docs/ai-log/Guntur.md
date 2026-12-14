@@ -13,3 +13,11 @@
   - Membangun `HomeExploreScreen` (*Golden Screen* 2 kolom memakai `SwaraProductCard` & `SwaraStateView` untuk 4 kondisi Loading/Empty/Error/Success) beserta `ExploreFilterSheet` (validasi rentang harga, mode transaksi, dan lokasi) dan verifikasi `flutter analyze` + `flutter test` lolos tanpa error.
   - File diubah/ditambah: `lib/features/explore/models/explore_item.dart`, `lib/features/explore/models/explore_filter.dart`, `lib/features/explore/repositories/explore_repository.dart`, `lib/features/explore/providers/explore_provider.dart`, `lib/features/explore/widgets/explore_filter_sheet.dart`, `lib/features/explore/screens/home_explore_screen.dart`, `lib/app.dart`, `docs/TASKS.md`.
 - **Verifikasi Mahasiswa:** Sudah diuji di Chrome (mode mobile) — halaman Beranda/Explore, search bar, chip kategori, dan BottomSheet filter berjalan lancar serta alur Screen -> Provider -> Repository sudah dipahami.
+
+### 2026-12-14 | T07 - Peta Lokasi Lokal berbasis GPS (geolocator + flutter_map)
+- **Prompt Asli:** "oke lanjut"
+- **Tindakan Agen:**
+  - Membuat branch `feat/T07-map-gps` dan menambahkan `resolveUserLocation()` (penanganan izin GPS + fallback Singaraja, Buleleng) serta `calculateDistanceKm()` di `ExploreRepository`.
+  - Membangun `ExploreMapProvider` dan `MapScreen` (`flutter_map` OpenStreetMap) dengan banner status GPS, marker barang berstatus `available` + estimasi jarak, tombol pusatkan lokasi, kartu pratinjau barang, dan 4 state UI (`SwaraStateView`), lalu verifikasi `flutter analyze` & `flutter test` lolos.
+  - File diubah/ditambah: `lib/features/explore/repositories/explore_repository.dart`, `lib/features/explore/providers/explore_map_provider.dart`, `lib/features/explore/screens/map_screen.dart`, `lib/features/explore/screens/home_explore_screen.dart`, `lib/app.dart`, `docs/TASKS.md`.
+- **Verifikasi Mahasiswa:** Sudah diuji di Chrome (mode mobile) — tombol Peta membuka MapScreen, penanganan izin GPS & fallback Singaraja berfungsi, dan alur Screen -> Provider -> Repository sudah dipahami.

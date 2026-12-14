@@ -5,3 +5,11 @@
 ---
 
 <!-- Tambahkan entri baru di bawah garis ini (append, jangan hapus catatan lama) -->
+
+### 2026-12-14 | T06 - Beranda / Explore Screen + Search & Filter Biasa
+- **Prompt Asli:** "oke siap"
+- **Tindakan Agen:**
+  - Membuat branch `feat/T06-explore` dan membangun modul Explore mengikuti pola `Screen -> Provider -> Repository` untuk mengambil barang berstatus `available` dari Supabase serta menyimpan filter terakhir di `SharedPreferences`.
+  - Membangun `HomeExploreScreen` (*Golden Screen* 2 kolom memakai `SwaraProductCard` & `SwaraStateView` untuk 4 kondisi Loading/Empty/Error/Success) beserta `ExploreFilterSheet` (validasi rentang harga, mode transaksi, dan lokasi) dan verifikasi `flutter analyze` + `flutter test` lolos tanpa error.
+  - File diubah/ditambah: `lib/features/explore/models/explore_item.dart`, `lib/features/explore/models/explore_filter.dart`, `lib/features/explore/repositories/explore_repository.dart`, `lib/features/explore/providers/explore_provider.dart`, `lib/features/explore/widgets/explore_filter_sheet.dart`, `lib/features/explore/screens/home_explore_screen.dart`, `lib/app.dart`, `docs/TASKS.md`.
+- **Verifikasi Mahasiswa:** Sudah diuji di Chrome (mode mobile) — halaman Beranda/Explore, search bar, chip kategori, dan BottomSheet filter berjalan lancar serta alur Screen -> Provider -> Repository sudah dipahami.

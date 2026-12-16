@@ -1,4 +1,4 @@
-# AI-Log — Putu Indra Mahardika (NIM: [Lengkapi])
+# AI-Log — Putu Indra Mahardika (NIM: 2415051003)
 
 > **Modul:** Chat Realtime, Simulasi Telepon & Pusat Notifikasi (`lib/features/communication/`) | **Task:** `T16`–`T18`
 
@@ -23,3 +23,12 @@
   - Menampilkan badge angka merah (`AppColors.error` / `AppColors.surface`) pada ikon lonceng AppBar (`ChatListScreen` & `ChatRoomScreen`) serta kartu thread yang otomatis hilang saat `0`, ditambah uji unit & widget.
   - File diubah: `chat_thread_model.dart`, `communication_repository.dart`, `communication_provider.dart`, `chat_list_screen.dart`, `chat_room_screen.dart`, `test/communication_t16_test.dart`, `docs/ai-log/Indra.md`.
 - **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah cek badge angka lonceng berkurang & hilang saat chat dibuka/dibalas di HP/Emulator]
+
+### 2026-12-16 | T17 - Real-Time Voice Call (WebRTC + Supabase Realtime Broadcast) & Log Panggilan
+- **Prompt Asli:** "Halo, saya Putu Indra Mahardika (Indra), PIC modul komunikasi proyek SWARA di branch feat/T17. Untuk T17, kita akan membangun fitur Real-Time Voice Call (panggilan suara sungguhan antarperangkat) berbasis WebRTC + Supabase Realtime Signaling, menggantikan simulasi telepon biasa, dengan tetap mencatat riwayat panggilan ('call_log') ke tabel public.messages... Silakan langsung eksekusi Tahap 1... Lanjutkan ke Tahap 2 T17... Lanjutkan ke Tahap 3 T17... Lanjutkan ke Tahap 4 T17 (Integrasi, Uji, & Log): 1. Daftarkan ChangeNotifierProvider<CallProvider> di lib/app.dart dan sambungkan rute AppRoutes.mockCall ke VoiceCallScreen()... 2. Buat unit & widget test di test/communication_t17_test.dart... 3. Jalankan flutter analyze --no-pub dan flutter test --no-pub... 4. Perbarui status T17 di docs/TASKS.md menjadi DONE dan tambahkan entri sesi T17 (append) di docs/ai-log/Indra.md atas nama Putu Indra Mahardika (NIM 2415051003)."
+- **Tindakan Agen:**
+  - Menambahkan `flutter_webrtc` & `permission_handler` di `pubspec.yaml`, izin mikrofon Android/iOS (`AndroidManifest.xml` & `Info.plist`), serta membangun `call_signal_model.dart` dan `call_repository.dart` (STUN Google publik + Supabase Realtime Broadcast Channel `call:<offer_id>`).
+  - Membangun `CallProvider` untuk state panggilan (`CallStatus`), timer durasi `MM:SS`, kontrol mute/speakerphone, fallback izin mikrofon & Mode Preview, serta penyimpanan otomatis `message_type: 'call_log'` ke `public.messages`.
+  - Membangun UI anti-slop `IncomingCallBanner` & `VoiceCallScreen`, menghubungkan tombol telepon di `ChatRoomScreen`, mendaftarkan `CallProvider` di `lib/app.dart` dan rute `AppRoutes.mockCall` di `app_routes.dart`, serta menulis tes di `test/communication_t17_test.dart`.
+  - File diubah/dibuat: `pubspec.yaml`, `AndroidManifest.xml`, `Info.plist`, `lib/features/communication/` (`call_signal_model.dart`, `call_repository.dart`, `call_provider.dart`, `incoming_call_banner.dart`, `voice_call_screen.dart`, `chat_room_screen.dart`), `lib/app.dart`, `lib/core/routes/app_routes.dart`, `test/communication_t17_test.dart`, `docs/TASKS.md`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji VoiceCallScreen (Mode Preview & uji WebRTC 2 perangkat/izin mikrofon) serta memahami alur VoiceCallScreen -> CallProvider -> CallRepository]

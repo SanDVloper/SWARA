@@ -15,7 +15,7 @@ Setiap anggota bertanggung jawab penuh atas alur **Screen → Provider → Repos
 | 2 | **I Ketut Guntur Putra Dangin** (`[Lengkapi NIM]*`) | `@[Lengkapi]` | Explore (Golden Screen), Filter Biasa, Peta GPS & Detail Barang (`lib/features/explore/`) | `T06`–`T08` |
 | 3 | **I Gede Adiwidya Utama** (`[Lengkapi NIM]*`) | `@[Lengkapi]` | Upload Barang + Kamera/Storage, Validation Survey Dinamis per Kategori & Etalase (`lib/features/listing/`) | `T09`–`T11` |
 | 4 | **Ni Kadek Intan Lestari** (`[Lengkapi NIM]`) | `@[Lengkapi]` | Pengajuan Barter/Tukar Tambah/Beli, Penguncian `reserved`, Simulasi QRIS/OVO/Escrow/COD & Panel Admin (`lib/features/transaction/`) | `T12`–`T15` |
-| 5 | **Putu Indra Mahardika** (`[Lengkapi NIM]`) | `@[Lengkapi]` | Chat Realtime + Kartu Tawaran, Simulasi Telepon & Pusat Notifikasi (`lib/features/communication/`) | `T16`–`T18` |
+| 5 | **Putu Indra Mahardika** (`2415051003`) | `@[Lengkapi]` | Chat Realtime + Kartu Tawaran, Simulasi Telepon & Pusat Notifikasi (`lib/features/communication/`) | `T16`–`T18` |
 
 > *Catatan PM: Pastikan NIM (termasuk cek NIM Guntur `2415051056` & Adiwidya `2415051001` dari esai sebelumnya) serta username GitHub ke-4 anggota segera dilengkapi di tabel ini sebelum finalisasi Form 5 PDF & Halaman About.*
 
@@ -60,7 +60,7 @@ Setiap anggota bertanggung jawab penuh atas alur **Screen → Provider → Repos
 | ID | Task | PIC | File / Folder Utama | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
 | **T16** | Daftar Chat & Room Chat Realtime (Supabase Realtime + kartu konteks penawaran barter di header chat) | Indra | `lib/features/communication/screens/chat_room_screen.dart` | Pesan masuk/keluar tampil real-time; state loading/empty/error tertangani. | `DONE` |
-| **T17** | Fitur Simulasi Telepon dari Room Chat (layar panggilan masuk/keluar simulasi + simpan log panggilan di chat) | Indra | `lib/features/communication/screens/mock_call_screen.dart` | Tombol telepon membuka layar panggilan simulasi dengan timer & mencatat `call_log` saat panggilan selesai. | `TODO` |
+| **T17** | Fitur Simulasi Telepon dari Room Chat (layar panggilan masuk/keluar simulasi + simpan log panggilan di chat) | Indra | `lib/features/communication/screens/mock_call_screen.dart` | Tombol telepon membuka layar panggilan simulasi dengan timer & mencatat `call_log` saat panggilan selesai. | `DONE` |
 | **T18** | Pusat Notifikasi + Notifikasi Lokal (`flutter_local_notifications` untuk chat baru, status Escrow, & barang `reserved`) | Indra | `lib/features/communication/screens/notifications_screen.dart` | Notifikasi muncul saat status berubah/chat masuk; klik notifikasi membuka layar terkait & menandai terbaca. | `TODO` |
 
 ### Fase 3: Integrasi, Uji APK & Finalisasi UAS (Hari 5–6: 17–19 Des)

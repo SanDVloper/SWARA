@@ -5,7 +5,11 @@ import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/communication/models/chat_thread_model.dart';
+import 'package:swara/features/communication/models/message_model.dart';
+import 'package:swara/features/communication/providers/call_provider.dart';
 import 'package:swara/features/communication/providers/communication_provider.dart';
+import 'package:swara/features/communication/screens/voice_call_screen.dart';
+import 'package:swara/features/communication/widgets/incoming_call_banner.dart';
 import 'package:swara/features/communication/widgets/message_bubble.dart';
 import 'package:swara/features/communication/widgets/offer_context_card.dart';
 
@@ -38,6 +42,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final ScrollController _scrollController = ScrollController();
 
   CommunicationProvider? _provider;
+  CallProvider? _callProvider;
   bool _hasInitializedRoom = false;
   int _lastMessageCount = 0;
 
@@ -45,6 +50,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _provider ??= context.read<CommunicationProvider>();
+    _callProvider ??= context.read<CallProvider>();
 
     if (!_hasInitializedRoom) {
       _hasInitializedRoom = true;
@@ -56,6 +62,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             resolvedArgs.offerId,
             thread: resolvedArgs.thread,
           );
+
+          // Sinkronkan call_log Mode Preview agar langsung muncul di ruang chat.
+          _callProvider?.setPreviewCallLogHandler((offerId, content) async {
+            final comm = _provider;
+            if (comm != null && comm.activeOfferId == offerId) {
+              await comm.sendMessage(content, messageType: MessageType.callLog);
+            }
+          });
+
+          // Mulai mendengarkan sinyal panggilan masuk di channel call:<offer_id>.
+          final listenThread = resolvedArgs.thread ?? _provider?.activeThread;
+          if (listenThread != null) {
+            _callProvider?.listenIncomingCalls(listenThread);
+          }
         });
       }
     }
@@ -63,6 +83,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _callProvider?.stopListeningIncomingCalls();
     _provider?.closeChatRoom();
     _messageController.dispose();
     _scrollController.dispose();
@@ -111,16 +132,66 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  void _openMockCallHook(ChatThreadModel? thread) {
-    if (AppRoutes.routes.containsKey(AppRoutes.mockCall)) {
-      Navigator.pushNamed(context, AppRoutes.mockCall, arguments: thread);
+  void _openVoiceCall(ChatThreadModel? thread) {
+    if (thread == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tunggu data percakapan termuat sebelum menelepon.'),
+        ),
+      );
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Fitur Simulasi Telepon akan tersedia pada Task T17.'),
+
+    if (AppRoutes.routes.containsKey(AppRoutes.mockCall)) {
+      Navigator.pushNamed(
+        context,
+        AppRoutes.mockCall,
+        arguments: VoiceCallArgs(thread: thread, autoStartOutgoing: true),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => VoiceCallScreen(
+          args: VoiceCallArgs(thread: thread, autoStartOutgoing: true),
+        ),
       ),
     );
+  }
+
+  Future<void> _acceptIncomingCallFromBanner(ChatThreadModel thread) async {
+    final callProvider = context.read<CallProvider>();
+    await callProvider.acceptCall();
+    if (!mounted) return;
+
+    final callArgs = VoiceCallArgs(
+      thread: thread,
+      autoStartOutgoing: false,
+      isIncoming: true,
+    );
+
+    if (AppRoutes.routes.containsKey(AppRoutes.mockCall)) {
+      await Navigator.pushNamed(
+        context,
+        AppRoutes.mockCall,
+        arguments: callArgs,
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => VoiceCallScreen(args: callArgs),
+        ),
+      );
+    }
+  }
+
+  Future<void> _rejectIncomingCallFromBanner() async {
+    final callProvider = context.read<CallProvider>();
+    await callProvider.rejectCall();
+    callProvider.resetToIdle();
   }
 
   void _openNotificationsHook() {
@@ -138,9 +209,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<CommunicationProvider>();
+    final callProvider = context.watch<CallProvider>();
     final textTheme = Theme.of(context).textTheme;
     final args = _resolveArgs(context);
     final activeThread = provider.activeThread ?? args?.thread;
+
+    final showIncomingBanner =
+        activeThread != null &&
+        callProvider.hasIncomingCall &&
+        callProvider.offerId == activeThread.offerId;
 
     // Auto-scroll otomatis setiap kali ada pesan baru masuk atau terkirim.
     if (provider.messages.length != _lastMessageCount) {
@@ -189,8 +266,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Simulasi Telepon',
-            onPressed: () => _openMockCallHook(activeThread),
+            tooltip: 'Panggilan Suara',
+            onPressed: () => _openVoiceCall(activeThread),
             icon: const Icon(Icons.call_rounded),
           ),
           _RoomNotificationBellButton(
@@ -202,6 +279,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
       body: Column(
         children: [
+          // Banner panggilan masuk jika lawan bicara menelepon di channel offer ini
+          AnimatedSwitcher(
+            duration: AppSpacing.animNormal,
+            switchInCurve: AppSpacing.animCurve,
+            switchOutCurve: AppSpacing.animCurve,
+            child: showIncomingBanner
+                ? Padding(
+                    key: const ValueKey('incoming-call-banner'),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      0,
+                    ),
+                    child: IncomingCallBanner(
+                      callerName: callProvider.partnerName,
+                      itemTitle: activeThread.targetItemTitle,
+                      onAccept: () =>
+                          _acceptIncomingCallFromBanner(activeThread),
+                      onReject: _rejectIncomingCallFromBanner,
+                    ),
+                  )
+                : const SizedBox.shrink(key: ValueKey('no-incoming-call')),
+          ),
+
           // Kartu konteks penawaran barter / tukar tambah / preloved di header chat
           if (activeThread != null)
             Padding(

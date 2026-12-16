@@ -59,7 +59,7 @@ Setiap anggota bertanggung jawab penuh atas alur **Screen → Provider → Repos
 #### Modul Komunikasi & Notifikasi (PIC: Indra)
 | ID | Task | PIC | File / Folder Utama | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| **T16** | Daftar Chat & Room Chat Realtime (Supabase Realtime + kartu konteks penawaran barter di header chat) | Indra | `lib/features/communication/screens/chat_room_screen.dart` | Pesan masuk/keluar tampil real-time; state loading/empty/error tertangani. | `TODO` |
+| **T16** | Daftar Chat & Room Chat Realtime (Supabase Realtime + kartu konteks penawaran barter di header chat) | Indra | `lib/features/communication/screens/chat_room_screen.dart` | Pesan masuk/keluar tampil real-time; state loading/empty/error tertangani. | `DONE` |
 | **T17** | Fitur Simulasi Telepon dari Room Chat (layar panggilan masuk/keluar simulasi + simpan log panggilan di chat) | Indra | `lib/features/communication/screens/mock_call_screen.dart` | Tombol telepon membuka layar panggilan simulasi dengan timer & mencatat `call_log` saat panggilan selesai. | `TODO` |
 | **T18** | Pusat Notifikasi + Notifikasi Lokal (`flutter_local_notifications` untuk chat baru, status Escrow, & barang `reserved`) | Indra | `lib/features/communication/screens/notifications_screen.dart` | Notifikasi muncul saat status berubah/chat masuk; klik notifikasi membuka layar terkait & menandai terbaca. | `TODO` |
 

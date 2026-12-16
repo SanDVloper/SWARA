@@ -45,6 +45,8 @@ dependencies:
   latlong2: ^0.10.1
   flutter_local_notifications: ^23.0.4
   intl: ^0.20.3
+  flutter_webrtc: ^1.8.0
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:

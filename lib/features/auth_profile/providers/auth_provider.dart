@@ -165,6 +165,86 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Mengirim dokumen KYC (`kartu_pelajar` untuk <17 tahun, `ktp` untuk >=17 tahun).
+  Future<bool> submitKyc({
+    required Uint8List documentBytes,
+    required String fileExtension,
+    required String fullAddress,
+    required String phone,
+  }) async {
+    final user = _currentUser;
+    if (user == null) {
+      _errorMessage = 'Silakan masuk terlebih dahulu sebelum mengajukan KYC.';
+      notifyListeners();
+      return false;
+    }
+
+    _setBusy(true);
+    _errorMessage = null;
+    _infoMessage = null;
+
+    try {
+      _currentUser = await _repository.submitKyc(
+        documentBytes: documentBytes,
+        fileExtension: fileExtension,
+        docType: user.requiredKycDocType,
+        fullAddress: fullAddress,
+        phone: phone,
+      );
+      _infoMessage =
+          'Dokumen ${user.requiredKycDocLabel} berhasil diunggah! Status KYC kini Menunggu Verifikasi Admin.';
+      _setBusy(false);
+      return true;
+    } on AuthFailure catch (e) {
+      _errorMessage = e.message;
+      _setBusy(false);
+      return false;
+    } catch (_) {
+      _errorMessage = 'Terjadi kesalahan saat mengunggah dokumen KYC.';
+      _setBusy(false);
+      return false;
+    }
+  }
+
+  /// Mengambil URL sementara untuk pratinjau dokumen KYC privat milik user.
+  Future<String?> getKycDocumentPreviewUrl() async {
+    final path = _currentUser?.kycDocUrl;
+    if (path == null || path.isEmpty) return null;
+    return _repository.createKycDocumentSignedUrl(path);
+  }
+
+  /// Memperbarui data profil pengguna.
+  Future<bool> updateProfile({
+    required String fullName,
+    required String cityLabel,
+    String? phone,
+    String? fullAddress,
+  }) async {
+    _setBusy(true);
+    _errorMessage = null;
+    _infoMessage = null;
+
+    try {
+      _currentUser = await _repository.updateProfile(
+        fullName: fullName,
+        cityLabel: cityLabel,
+        phone: phone,
+        fullAddress: fullAddress,
+      );
+      _infoMessage = 'Profil berhasil diperbarui.';
+      _setBusy(false);
+      return true;
+    } on AuthFailure catch (e) {
+      _errorMessage = e.message;
+      _setBusy(false);
+      return false;
+    } catch (_) {
+      _errorMessage = 'Terjadi kesalahan saat memperbarui profil.';
+      _setBusy(false);
+      return false;
+    }
+  }
+
   void clearMessages() {
     if (_errorMessage == null && _infoMessage == null) return;
     _errorMessage = null;

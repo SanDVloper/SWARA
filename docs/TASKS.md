@@ -12,10 +12,10 @@ Setiap anggota bertanggung jawab penuh atas alur **Screen → Provider → Repos
 | No | Nama & NIM Mahasiswa | GitHub | Modul & Folder Utama | Task ID |
 |---|---|---|---|---|
 | 1 | **I Kadek Santa Buana Gotama** (`2415051019`) *(Ketua/PM)* | `@SanDVloper` | Core Theme/Widgets, Setup Supabase, Auth, KYC, Profil & About (`lib/core/`, `lib/features/auth_profile/`) | `T01`–`T05`, `T19`–`T20` |
-| 2 | **I Ketut Guntur Putra Dangin** (`[Lengkapi NIM]*`) | `@[Lengkapi]` | Explore (Golden Screen), Filter Biasa, Peta GPS & Detail Barang (`lib/features/explore/`) | `T06`–`T08` |
-| 3 | **I Gede Adiwidya Utama** (`[Lengkapi NIM]*`) | `@[Lengkapi]` | Upload Barang + Kamera/Storage, Validation Survey Dinamis per Kategori & Etalase (`lib/features/listing/`) | `T09`–`T11` |
+| 2 | **I Ketut Guntur Putra Dangin** (`2415051056`) | `@[Lengkapi]` | Explore (Golden Screen), Filter Biasa, Peta GPS & Detail Barang (`lib/features/explore/`) | `T06`–`T08` |
+| 3 | **I Gede Adiwidya Utama** (`2415051001`) | `@[Lengkapi]` | Upload Barang + Kamera/Storage, Validation Survey Dinamis per Kategori & Etalase (`lib/features/listing/`) | `T09`–`T11` |
 | 4 | **Ni Kadek Intan Lestari** (`[Lengkapi NIM]`) | `@[Lengkapi]` | Pengajuan Barter/Tukar Tambah/Beli, Penguncian `reserved`, Simulasi QRIS/OVO/Escrow/COD & Panel Admin (`lib/features/transaction/`) | `T12`–`T15` |
-| 5 | **Putu Indra Mahardika** (`[Lengkapi NIM]`) | `@[Lengkapi]` | Chat Realtime + Kartu Tawaran, Simulasi Telepon & Pusat Notifikasi (`lib/features/communication/`) | `T16`–`T18` |
+| 5 | **Putu Indra Mahardika** (`2415051003`) | `@[Lengkapi]` | Chat Realtime + Kartu Tawaran, Simulasi Telepon & Pusat Notifikasi (`lib/features/communication/`) | `T16`–`T18` |
 
 > *Catatan PM: Pastikan NIM (termasuk cek NIM Guntur `2415051056` & Adiwidya `2415051001` dari esai sebelumnya) serta username GitHub ke-4 anggota segera dilengkapi di tabel ini sebelum finalisasi Form 5 PDF & Halaman About.*
 
@@ -30,7 +30,7 @@ Setiap anggota bertanggung jawab penuh atas alur **Screen → Provider → Repos
 | **T02** | Setup skema database SQL Supabase (6 tabel + `public_profiles` + RPC `accept_offer` + Storage buckets + RLS) | Santa | `supabase/schema.sql`, `lib/core/config/supabase_config.dart` | Semua tabel, bucket `item-photos` & `kyc-docs`, dan RLS aktif; koneksi via `.env` berjalan. | `DONE` |
 | **T03** | Bangun `lib/core/theme/` (`AppColors`, `AppSpacing`, `AppTheme` `Outfit+Inter`) & shared widgets (`SwaraButton`, `SwaraCard`, `SwaraTextField`, `SwaraBadge`, `SwaraStateView`, `SwaraPressable`, `SwaraProductCard`) | Santa | `lib/core/theme/`, `lib/core/widgets/`, `lib/core/utils/` | Seluruh komponen sesuai `DESIGN_SYSTEM.md`, nol hardcode warna, micro-animation 120–280ms berjalan. | `DONE` |
 | **T04** | Fitur Auth (Login, Register dengan TTL & deteksi usia `<17`) + `AuthProvider` & `AuthRepository` | Santa | `lib/features/auth_profile/` | Daftar/login/logout via Supabase Auth; validasi form berjalan; `is_under_17` tersimpan akurat. | `DONE` |
-| **T05** | Fitur Verifikasi KYC (upload KTP / Kartu Pelajar sesuai usia), Profil User, & **Halaman About Tim (Nama & NIM 5 Anggota)** | Santa | `lib/features/auth_profile/screens/` | Upload dokumen KYC ke `kyc-docs`, status KYC tampil di profil, Halaman About menampilkan 5 anggota. | `TODO` |
+| **T05** | Fitur Verifikasi KYC (upload KTP / Kartu Pelajar sesuai usia), Profil User, & **Halaman About Tim (Nama & NIM 5 Anggota)** | Santa | `lib/features/auth_profile/screens/` | Upload dokumen KYC ke `kyc-docs`, status KYC tampil di profil, Halaman About menampilkan 5 anggota. | `DONE` |
 
 ### Fase 2: Pengembangan Paralel 4 Modul Fitur (Hari 2–4: 14–16 Des)
 

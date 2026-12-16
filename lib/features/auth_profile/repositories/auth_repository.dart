@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/core/utils/business_rules.dart';
@@ -220,6 +221,131 @@ class AuthRepository {
     } catch (_) {
       throw const AuthFailure('Gagal keluar dari akun. Coba lagi.');
     }
+  }
+
+  /// Mengunggah dokumen KYC (KTP / Kartu Pelajar sesuai usia) ke bucket privat `kyc-docs`
+  /// dan memperbarui kolom `kyc_status`, `kyc_doc_type`, `kyc_doc_url`, alamat & nomor HP.
+  Future<UserProfile> submitKyc({
+    required Uint8List documentBytes,
+    required String fileExtension,
+    required String docType,
+    required String fullAddress,
+    required String phone,
+  }) async {
+    final authUser = _client.auth.currentUser;
+    if (authUser == null) {
+      throw const AuthFailure('Sesi login tidak ditemukan. Silakan masuk kembali.');
+    }
+
+    final normalizedExt = _normalizeImageExtension(fileExtension);
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    // Folder pertama WAJIB `auth.uid()` agar lolos policy RLS `kyc_docs_owner_insert`.
+    final storagePath = '${authUser.id}/kyc_${docType}_$timestamp.$normalizedExt';
+    final contentType = normalizedExt == 'png' ? 'image/png' : 'image/jpeg';
+
+    try {
+      await _client.storage.from('kyc-docs').uploadBinary(
+            storagePath,
+            documentBytes,
+            fileOptions: FileOptions(contentType: contentType, upsert: false),
+          );
+
+      final updated = await _client
+          .from('profiles')
+          .update({
+            'kyc_doc_type': docType,
+            'kyc_doc_url': storagePath,
+            'kyc_status': 'pending',
+            'full_address': fullAddress.trim(),
+            'phone': phone.trim(),
+          })
+          .eq('id', authUser.id)
+          .select()
+          .single();
+
+      // Kirim notifikasi ringan (tidak boleh menggagalkan proses KYC bila gagal).
+      try {
+        await _client.from('notifications').insert({
+          'user_id': authUser.id,
+          'title': 'Pengajuan KYC Terkirim',
+          'body':
+              'Dokumen verifikasi kamu sedang ditinjau oleh Admin Escrow SWARA.',
+          'type': 'kyc',
+        });
+      } catch (_) {}
+
+      return UserProfile.fromJson(updated, email: authUser.email);
+    } on AuthFailure {
+      rethrow;
+    } on StorageException catch (e) {
+      throw AuthFailure('Gagal mengunggah dokumen KYC: ${e.message}');
+    } on PostgrestException catch (e) {
+      throw AuthFailure('Gagal menyimpan status KYC: ${e.message}');
+    } catch (_) {
+      throw const AuthFailure(
+        'Gagal mengirim dokumen KYC. Periksa koneksi internet kamu.',
+      );
+    }
+  }
+
+  /// Membuat URL sementara (5 menit) untuk menampilkan dokumen KYC dari bucket privat `kyc-docs`.
+  Future<String?> createKycDocumentSignedUrl(String storagePath) async {
+    if (!isBackendReady || storagePath.trim().isEmpty) return null;
+    if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
+      return storagePath;
+    }
+
+    try {
+      return await _client.storage
+          .from('kyc-docs')
+          .createSignedUrl(storagePath, 300);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Memperbarui data profil pengguna pada tabel `public.profiles`.
+  Future<UserProfile> updateProfile({
+    required String fullName,
+    required String cityLabel,
+    String? phone,
+    String? fullAddress,
+  }) async {
+    final authUser = _client.auth.currentUser;
+    if (authUser == null) {
+      throw const AuthFailure('Sesi login tidak ditemukan. Silakan masuk kembali.');
+    }
+
+    try {
+      final updated = await _client
+          .from('profiles')
+          .update({
+            'full_name': fullName.trim(),
+            'city_label': cityLabel.trim(),
+            'phone': phone?.trim().isNotEmpty == true ? phone!.trim() : null,
+            'full_address': fullAddress?.trim().isNotEmpty == true
+                ? fullAddress!.trim()
+                : null,
+          })
+          .eq('id', authUser.id)
+          .select()
+          .single();
+
+      return UserProfile.fromJson(updated, email: authUser.email);
+    } on PostgrestException catch (e) {
+      throw AuthFailure('Gagal memperbarui profil: ${e.message}');
+    } catch (_) {
+      throw const AuthFailure(
+        'Gagal memperbarui profil. Periksa koneksi internet kamu.',
+      );
+    }
+  }
+
+  String _normalizeImageExtension(String rawExt) {
+    final clean = rawExt.toLowerCase().replaceAll('.', '').trim();
+    if (clean == 'png') return 'png';
+    if (clean == 'jpeg' || clean == 'jpg') return 'jpg';
+    return 'jpg';
   }
 
   String _mapAuthError(String rawMessage) {

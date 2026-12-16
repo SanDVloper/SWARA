@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -14,6 +15,8 @@ class _FakeAuthRepository extends AuthRepository {
   UserProfile? initialUser;
   final bool requireEmailConfirm;
   UserProfile? lastRegisteredProfile;
+  String? lastSubmittedDocType;
+  String? lastSubmittedPath;
 
   @override
   bool get isBackendReady => true;
@@ -82,6 +85,48 @@ class _FakeAuthRepository extends AuthRepository {
   Future<void> signOut() async {
     initialUser = null;
   }
+
+  @override
+  Future<UserProfile> submitKyc({
+    required Uint8List documentBytes,
+    required String fileExtension,
+    required String docType,
+    required String fullAddress,
+    required String phone,
+  }) async {
+    final current = initialUser!;
+    final storagePath = '${current.id}/kyc_${docType}_12345.$fileExtension';
+    lastSubmittedDocType = docType;
+    lastSubmittedPath = storagePath;
+
+    initialUser = current.copyWith(
+      kycStatus: 'pending',
+      kycDocType: docType,
+      kycDocUrl: storagePath,
+      fullAddress: fullAddress.trim(),
+      phone: phone.trim(),
+    );
+    return initialUser!;
+  }
+
+  @override
+  Future<String?> createKycDocumentSignedUrl(String storagePath) async => null;
+
+  @override
+  Future<UserProfile> updateProfile({
+    required String fullName,
+    required String cityLabel,
+    String? phone,
+    String? fullAddress,
+  }) async {
+    initialUser = initialUser!.copyWith(
+      fullName: fullName.trim(),
+      cityLabel: cityLabel.trim(),
+      phone: phone?.trim(),
+      fullAddress: fullAddress?.trim(),
+    );
+    return initialUser!;
+  }
 }
 
 void main() {
@@ -109,7 +154,7 @@ void main() {
     });
   });
 
-  group('AuthProvider (Screen -> Provider -> Repository)', () {
+  group('AuthProvider (Auth, KYC & Profil)', () {
     test('register mendeteksi usia <17 tahun dan menyimpan isUnder17 = true', () async {
       final repo = _FakeAuthRepository();
       final provider = AuthProvider(repository: repo);
@@ -175,9 +220,58 @@ void main() {
       await provider.logout();
       expect(provider.isAuthenticated, isFalse);
     });
+
+    test('submitKyc mengirim jenis dokumen sesuai usia (<17 Kartu Pelajar) & ubah status ke pending', () async {
+      final repo = _FakeAuthRepository(
+        initialUser: UserProfile(
+          id: 'uid-pelajar',
+          fullName: 'Pelajar SMA',
+          email: 'pelajar@swara.id',
+          birthDate: DateTime(2011, 5, 10),
+          isUnder17: true,
+          cityLabel: 'Singaraja, Buleleng',
+        ),
+      );
+      final provider = AuthProvider(repository: repo);
+      await provider.initialize();
+
+      final ok = await provider.submitKyc(
+        documentBytes: Uint8List.fromList([1, 2, 3, 4]),
+        fileExtension: 'jpg',
+        fullAddress: 'Jl. Udayana No. 11, Singaraja',
+        phone: '081234567890',
+      );
+
+      expect(ok, isTrue);
+      expect(repo.lastSubmittedDocType, 'kartu_pelajar');
+      expect(repo.lastSubmittedPath, startsWith('uid-pelajar/'));
+      expect(provider.currentUser?.kycStatus, 'pending');
+    });
+
+    test('updateProfile memperbarui nama dan kota pengguna', () async {
+      final repo = _FakeAuthRepository(
+        initialUser: UserProfile(
+          id: 'uid-1',
+          fullName: 'Nama Lama',
+          cityLabel: 'Singaraja',
+        ),
+      );
+      final provider = AuthProvider(repository: repo);
+      await provider.initialize();
+
+      final ok = await provider.updateProfile(
+        fullName: 'I Kadek Santa Buana Gotama',
+        cityLabel: 'Singaraja, Buleleng',
+        phone: '081234567890',
+      );
+
+      expect(ok, isTrue);
+      expect(provider.currentUser?.fullName, 'I Kadek Santa Buana Gotama');
+      expect(provider.currentUser?.cityLabel, 'Singaraja, Buleleng');
+    });
   });
 
-  group('AuthGate, LoginScreen & RegisterScreen widget tests', () {
+  group('AuthGate, Login, Register, KYC, Profile & About widget tests', () {
     testWidgets('AuthGate menampilkan LoginScreen saat belum login dan validasi form bekerja', (tester) async {
       final provider = AuthProvider(repository: _FakeAuthRepository());
       await provider.initialize();
@@ -187,19 +281,16 @@ void main() {
 
       expect(find.text('Masuk ke Akunmu'), findsOneWidget);
 
-      // Submit kosong -> validasi Bahasa Indonesia tampil
       await tester.tap(find.text('Masuk'));
       await tester.pumpAndSettle();
 
       expect(find.text('Email wajib diisi.'), findsOneWidget);
       expect(find.text('Kata sandi wajib diisi.'), findsOneWidget);
 
-      // Navigasi ke halaman Daftar Akun
       await tester.tap(find.text('Daftar Sekarang'));
       await tester.pumpAndSettle();
       expect(find.text('Buat Akun SWARA'), findsOneWidget);
 
-      // Submit form daftar kosong -> validasi tanggal lahir tampil
       final submitButton = find.widgetWithText(FilledButton, 'Daftar Akun');
       await tester.ensureVisible(submitButton);
       await tester.pumpAndSettle();
@@ -212,15 +303,17 @@ void main() {
       );
     });
 
-    testWidgets('AuthGate menampilkan MainShell saat sudah login dan mendukung Logout', (tester) async {
+    testWidgets('ProfileScreen menampilkan status KYC, halaman KYC, About Tim (5 anggota) & Logout', (tester) async {
       final repo = _FakeAuthRepository(
         initialUser: UserProfile(
           id: 'u-1',
           fullName: 'I Kadek Santa Buana Gotama',
           email: 'santa@swara.id',
+          role: 'admin',
           birthDate: DateTime(2005, 1, 1),
           isUnder17: false,
           cityLabel: 'Singaraja, Buleleng',
+          kycStatus: 'unverified',
         ),
       );
       final provider = AuthProvider(repository: repo);
@@ -229,17 +322,82 @@ void main() {
       await tester.pumpWidget(SwaraApp(authProvider: provider));
       await tester.pumpAndSettle();
 
-      expect(find.text('SWARA'), findsOneWidget);
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Profil'), findsOneWidget);
-
-      // Buka tab Profil dan klik Keluar
+      // Buka tab Profil
       await tester.tap(find.text('Profil'));
       await tester.pumpAndSettle();
       expect(find.text('I Kadek Santa Buana Gotama'), findsOneWidget);
-      expect(find.text('Keluar dari Akun'), findsOneWidget);
+      expect(find.text('Belum KYC'), findsOneWidget);
 
-      await tester.tap(find.text('Keluar dari Akun'));
+      // Scroll agar menu navigasi Profil tampil di viewport
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(find.text('Panel Admin Escrow'), findsOneWidget);
+
+      // Buka Halaman Verifikasi KYC & uji validasi tanpa foto
+      final kycMenu = find.text('Verifikasi Identitas (KYC)');
+      await tester.ensureVisible(kycMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(kycMenu);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verifikasi KYC'), findsOneWidget);
+      expect(find.text('Wajib: KTP'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final submitKycBtn = find.widgetWithText(
+        FilledButton,
+        'Kirim Verifikasi KYC',
+      );
+      await tester.ensureVisible(submitKycBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitKycBtn);
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Foto dokumen KYC wajib dipilih terlebih dahulu.'),
+        findsOneWidget,
+      );
+
+      // Kembali ke Profil lalu buka Halaman About Tim (5 anggota)
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      final aboutMenu = find.text('Tentang Tim SWARA (About)');
+      await tester.ensureVisible(aboutMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(aboutMenu);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tentang Tim SWARA'), findsOneWidget);
+      expect(find.text('I Kadek Santa Buana Gotama'), findsOneWidget);
+      expect(find.text('NIM: 2415051019'), findsOneWidget);
+
+      // Scroll untuk memastikan anggota terakhir tampil
+      await tester.drag(find.byType(ListView), const Offset(0, -700));
+      await tester.pumpAndSettle();
+      expect(find.text('Ni Kadek Intan Lestari'), findsOneWidget);
+      expect(find.text('Putu Indra Mahardika'), findsOneWidget);
+      expect(find.text('NIM: 2415051003'), findsOneWidget);
+
+      // Kembali ke Profil dan uji Logout dengan dialog konfirmasi
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final logoutBtn = find.text('Keluar dari Akun');
+      await tester.ensureVisible(logoutBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(logoutBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Keluar dari Akun?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Keluar'));
       await tester.pumpAndSettle();
 
       expect(find.text('Masuk ke Akunmu'), findsOneWidget);

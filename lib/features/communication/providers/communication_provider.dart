@@ -78,6 +78,12 @@ class CommunicationProvider extends ChangeNotifier {
 
   bool get isThreadsEmpty => filteredThreads.isEmpty;
 
+  /// Jumlah total thread/notifikasi chat yang belum dibaca untuk badge lonceng AppBar.
+  int get unreadNotificationCount =>
+      _threads.fold(0, (total, thread) => total + thread.unreadCount);
+
+  bool get hasUnreadNotifications => unreadNotificationCount > 0;
+
   String? get activeOfferId => _activeOfferId;
   ChatThreadModel? get activeThread => _activeThread;
   List<MessageModel> get messages => List.unmodifiable(_messages);
@@ -194,6 +200,36 @@ class CommunicationProvider extends ChangeNotifier {
   // ROOM CHAT REALTIME & KIRIM PESAN
   // ---------------------------------------------------------------------------
 
+  /// Menandai status belum dibaca pada thread `offerId` sebagai sudah terbaca
+  /// sehingga angka badge lonceng otomatis berkurang (dan hilang saat 0).
+  Future<void> markThreadAsRead(String offerId) async {
+    final index = _threads.indexWhere((t) => t.offerId == offerId);
+    if (index != -1 && _threads[index].unreadCount > 0) {
+      final updated = _threads[index].copyWith(unreadCount: 0);
+      final updatedList = List<ChatThreadModel>.from(_threads);
+      updatedList[index] = updated;
+      _threads = updatedList;
+
+      if (_activeOfferId == offerId) {
+        _activeThread = updated;
+      }
+      _safeNotify();
+    }
+
+    if (!_repository.isAuthenticated) {
+      if (_isPreviewMode) {
+        _repository.markPreviewThreadAsRead(offerId);
+      }
+      return;
+    }
+
+    try {
+      await _repository.markThreadNotificationsAsRead(offerId);
+    } catch (_) {
+      // Abaikan jika gagal menyinkronkan status baca agar alur chat tidak terganggu.
+    }
+  }
+
   /// Membuka room chat untuk `offerId`, memuat riwayat pesan, dan memulai
   /// subscription Supabase Realtime secara aman (membatalkan listener lama dulu).
   Future<void> openChatRoom(String offerId, {ChatThreadModel? thread}) async {
@@ -206,6 +242,9 @@ class CommunicationProvider extends ChangeNotifier {
     _sendError = null;
     _isLoadingMessages = true;
     _safeNotify();
+
+    // Tandai thread ini sebagai sudah dibaca begitu user membuka ruang chat.
+    unawaited(markThreadAsRead(offerId));
 
     // Jalur Mode Preview lokal saat sesi login belum tersedia.
     if (!_repository.isAuthenticated) {
@@ -317,7 +356,8 @@ class CommunicationProvider extends ChangeNotifier {
       if (_activeOfferId == offerId) {
         _messages = _deduplicateAndSort([..._messages, sentMessage]);
       }
-      _syncThreadLastMessage(offerId, sentMessage);
+      _syncThreadLastMessage(offerId, sentMessage, clearUnread: true);
+      unawaited(markThreadAsRead(offerId));
       _sendError = null;
       return true;
     } catch (error) {
@@ -400,7 +440,11 @@ class CommunicationProvider extends ChangeNotifier {
     return list;
   }
 
-  void _syncThreadLastMessage(String offerId, MessageModel latestMessage) {
+  void _syncThreadLastMessage(
+    String offerId,
+    MessageModel latestMessage, {
+    bool clearUnread = false,
+  }) {
     final index = _threads.indexWhere((t) => t.offerId == offerId);
     if (index == -1) return;
 
@@ -408,6 +452,7 @@ class CommunicationProvider extends ChangeNotifier {
       lastMessage: latestMessage.content,
       lastMessageType: latestMessage.messageType,
       lastMessageAt: latestMessage.createdAt,
+      unreadCount: clearUnread ? 0 : null,
     );
 
     final updatedList = List<ChatThreadModel>.from(_threads);

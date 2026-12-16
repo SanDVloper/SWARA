@@ -25,6 +25,7 @@ class ChatThreadModel {
     this.lastMessageType,
     required this.lastMessageAt,
     required this.isCurrentUserProposer,
+    this.unreadCount = 0,
   });
 
   final String offerId;
@@ -52,16 +53,19 @@ class ChatThreadModel {
   final String? lastMessageType;
   final DateTime lastMessageAt;
   final bool isCurrentUserProposer;
+  final int unreadCount;
 
   bool get isPartnerVerified => partnerKycStatus == 'verified';
   bool get isEscrow => logisticsType == 'ekspedisi';
   bool get hasValueGapWarning => valueGapPercent > 20.0;
+  bool get hasUnread => unreadCount > 0;
 
   ChatThreadModel copyWith({
     String? offerStatus,
     String? lastMessage,
     String? lastMessageType,
     DateTime? lastMessageAt,
+    int? unreadCount,
   }) {
     return ChatThreadModel(
       offerId: offerId,
@@ -85,6 +89,7 @@ class ChatThreadModel {
       lastMessageType: lastMessageType ?? this.lastMessageType,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       isCurrentUserProposer: isCurrentUserProposer,
+      unreadCount: unreadCount ?? this.unreadCount,
     );
   }
 }

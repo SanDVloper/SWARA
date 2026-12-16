@@ -76,7 +76,7 @@ class CommunicationRepository {
       if (partnerId.isNotEmpty) partnerIds.add(partnerId);
     }
 
-    // Ambil ringkasan items, view public_profiles, dan pesan terakhir secara paralel.
+    // Ambil ringkasan items, view public_profiles, pesan terakhir, dan notifikasi belum dibaca secara paralel.
     final results = await Future.wait([
       itemIds.isEmpty
           ? Future.value(<Map<String, dynamic>>[])
@@ -97,6 +97,12 @@ class CommunicationRepository {
               .select()
               .inFilter('offer_id', offerIds)
               .order('created_at', ascending: false),
+      _client
+          .from('notifications')
+          .select('related_id')
+          .eq('user_id', userId)
+          .eq('type', 'chat')
+          .eq('is_read', false),
     ]);
 
     final itemsById = <String, Map<String, dynamic>>{};
@@ -116,6 +122,15 @@ class CommunicationRepository {
     for (final row in List<Map<String, dynamic>>.from(results[2])) {
       final msg = MessageModel.fromJson(row);
       lastMessageByOfferId.putIfAbsent(msg.offerId, () => msg);
+    }
+
+    final unreadCountByOfferId = <String, int>{};
+    for (final row in List<Map<String, dynamic>>.from(results[3])) {
+      final relatedId = row['related_id']?.toString();
+      if (relatedId != null && relatedId.isNotEmpty) {
+        unreadCountByOfferId[relatedId] =
+            (unreadCountByOfferId[relatedId] ?? 0) + 1;
+      }
     }
 
     final threads = offers.map((offer) {
@@ -169,6 +184,7 @@ class CommunicationRepository {
         lastMessageType: lastMsg?.messageType,
         lastMessageAt: lastMsg?.createdAt ?? fallbackTime,
         isCurrentUserProposer: isProposer,
+        unreadCount: unreadCountByOfferId[offerId] ?? 0,
       );
     }).toList();
 
@@ -248,6 +264,21 @@ class CommunicationRepository {
     }
 
     return message;
+  }
+
+  /// Menandai seluruh notifikasi chat yang belum dibaca untuk `offerId` tertentu
+  /// sebagai sudah terbaca di tabel `public.notifications`.
+  Future<void> markThreadNotificationsAsRead(String offerId) async {
+    final userId = currentUserId;
+    if (userId == null) return;
+
+    await _client
+        .from('notifications')
+        .update({'is_read': true})
+        .eq('user_id', userId)
+        .eq('type', 'chat')
+        .eq('related_id', offerId)
+        .eq('is_read', false);
   }
 
   // ---------------------------------------------------------------------------
@@ -383,6 +414,7 @@ class CommunicationRepository {
         lastMessageAt:
             _previewMessagesByOffer!['preview-offer-1']!.last.createdAt,
         isCurrentUserProposer: true,
+        unreadCount: 1,
       ),
       ChatThreadModel(
         offerId: 'preview-offer-2',
@@ -406,6 +438,7 @@ class CommunicationRepository {
         lastMessageAt:
             _previewMessagesByOffer!['preview-offer-2']!.last.createdAt,
         isCurrentUserProposer: true,
+        unreadCount: 1,
       ),
       ChatThreadModel(
         offerId: 'preview-offer-3',
@@ -426,6 +459,7 @@ class CommunicationRepository {
         lastMessageAt:
             _previewMessagesByOffer!['preview-offer-3']!.last.createdAt,
         isCurrentUserProposer: false,
+        unreadCount: 0,
       ),
     ];
   }
@@ -475,9 +509,23 @@ class CommunicationRepository {
         lastMessage: message.content,
         lastMessageType: message.messageType,
         lastMessageAt: message.createdAt,
+        unreadCount: 0,
       );
     }
 
     return message;
+  }
+
+  /// Menandai thread pada Mode Preview lokal sebagai sudah dibaca.
+  void markPreviewThreadAsRead(String offerId) {
+    _ensurePreviewData();
+    final threadIndex = _previewThreads!.indexWhere(
+      (t) => t.offerId == offerId,
+    );
+    if (threadIndex != -1 && _previewThreads![threadIndex].unreadCount > 0) {
+      _previewThreads![threadIndex] = _previewThreads![threadIndex].copyWith(
+        unreadCount: 0,
+      );
+    }
   }
 }

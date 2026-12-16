@@ -4,6 +4,7 @@ import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_theme.dart';
 import 'package:swara/features/communication/providers/call_provider.dart';
 import 'package:swara/features/communication/providers/communication_provider.dart';
+import 'package:swara/features/communication/providers/notification_provider.dart';
 
 /// Root widget aplikasi **SWARA (Switch for All Product Era)**.
 class SwaraApp extends StatelessWidget {
@@ -18,6 +19,9 @@ class SwaraApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<CallProvider>(
           create: (_) => CallProvider(),
+        ),
+        ChangeNotifierProvider<NotificationProvider>(
+          create: (_) => NotificationProvider(),
         ),
       ],
       child: MaterialApp(

@@ -8,6 +8,8 @@ import 'package:swara/features/communication/models/chat_thread_model.dart';
 import 'package:swara/features/communication/models/message_model.dart';
 import 'package:swara/features/communication/providers/call_provider.dart';
 import 'package:swara/features/communication/providers/communication_provider.dart';
+import 'package:swara/features/communication/providers/notification_provider.dart';
+import 'package:swara/features/communication/screens/notifications_screen.dart';
 import 'package:swara/features/communication/screens/voice_call_screen.dart';
 import 'package:swara/features/communication/widgets/incoming_call_banner.dart';
 import 'package:swara/features/communication/widgets/message_bubble.dart';
@@ -43,6 +45,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   CommunicationProvider? _provider;
   CallProvider? _callProvider;
+  NotificationProvider? _notificationProvider;
   bool _hasInitializedRoom = false;
   int _lastMessageCount = 0;
 
@@ -51,6 +54,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     super.didChangeDependencies();
     _provider ??= context.read<CommunicationProvider>();
     _callProvider ??= context.read<CallProvider>();
+    _notificationProvider ??= context.read<NotificationProvider>();
 
     if (!_hasInitializedRoom) {
       _hasInitializedRoom = true;
@@ -62,6 +66,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             resolvedArgs.offerId,
             thread: resolvedArgs.thread,
           );
+          _notificationProvider?.markRelatedOfferAsRead(resolvedArgs.offerId);
 
           // Sinkronkan call_log Mode Preview agar langsung muncul di ruang chat.
           _callProvider?.setPreviewCallLogHandler((offerId, content) async {
@@ -123,6 +128,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     if (success) {
       _messageController.clear();
+      final offerId = provider.activeOfferId;
+      if (offerId != null) {
+        context.read<NotificationProvider>().markRelatedOfferAsRead(offerId);
+      }
       _scrollToBottom();
     } else if (provider.sendError != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -194,15 +203,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     callProvider.resetToIdle();
   }
 
-  void _openNotificationsHook() {
+  void _openNotifications() {
     if (AppRoutes.routes.containsKey(AppRoutes.notifications)) {
       Navigator.pushNamed(context, AppRoutes.notifications);
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Pusat Notifikasi akan tersedia pada Task T18.'),
-      ),
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
     );
   }
 
@@ -210,6 +218,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<CommunicationProvider>();
     final callProvider = context.watch<CallProvider>();
+    final notificationProvider = context.watch<NotificationProvider>();
     final textTheme = Theme.of(context).textTheme;
     final args = _resolveArgs(context);
     final activeThread = provider.activeThread ?? args?.thread;
@@ -271,8 +280,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             icon: const Icon(Icons.call_rounded),
           ),
           _RoomNotificationBellButton(
-            unreadCount: provider.unreadNotificationCount,
-            onPressed: _openNotificationsHook,
+            unreadCount: notificationProvider.unreadCount,
+            onPressed: _openNotifications,
           ),
           const SizedBox(width: AppSpacing.xs),
         ],

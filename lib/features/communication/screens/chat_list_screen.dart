@@ -9,7 +9,9 @@ import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/communication/models/chat_thread_model.dart';
 import 'package:swara/features/communication/models/message_model.dart';
 import 'package:swara/features/communication/providers/communication_provider.dart';
+import 'package:swara/features/communication/providers/notification_provider.dart';
 import 'package:swara/features/communication/screens/chat_room_screen.dart';
+import 'package:swara/features/communication/screens/notifications_screen.dart';
 import 'package:swara/features/communication/widgets/offer_context_card.dart';
 
 /// Halaman Daftar Chat SWARA (Tab `Chat` di `MainShell` — Task T16).
@@ -32,6 +34,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<CommunicationProvider>().loadThreads();
+      context.read<NotificationProvider>().initializeAndLoad(showLoading: false);
     });
   }
 
@@ -41,15 +44,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
     super.dispose();
   }
 
-  void _openNotificationsHook() {
+  void _openNotifications() {
     if (AppRoutes.routes.containsKey(AppRoutes.notifications)) {
       Navigator.pushNamed(context, AppRoutes.notifications);
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Pusat Notifikasi akan tersedia pada Task T18.'),
-      ),
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
     );
   }
 
@@ -64,6 +66,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<CommunicationProvider>();
+    final notificationProvider = context.watch<NotificationProvider>();
     final textTheme = Theme.of(context).textTheme;
     final showUnauthenticatedPrompt =
         !provider.isAuthenticated &&
@@ -87,16 +90,22 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ),
         actions: [
           _NotificationBellButton(
-            unreadCount: provider.unreadNotificationCount,
-            onPressed: _openNotificationsHook,
+            unreadCount: notificationProvider.unreadCount,
+            onPressed: _openNotifications,
           ),
           const SizedBox(width: AppSpacing.xs),
         ],
       ),
       body: showUnauthenticatedPrompt
           ? _UnauthenticatedChatView(
-              onEnablePreview: () => provider.enablePreviewMode(),
-              onRefresh: () => provider.loadThreads(),
+              onEnablePreview: () async {
+                await provider.enablePreviewMode();
+                await notificationProvider.enablePreviewMode();
+              },
+              onRefresh: () async {
+                await provider.loadThreads();
+                await notificationProvider.loadNotifications(showLoading: false);
+              },
             )
           : Column(
               children: [
@@ -134,10 +143,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                           ),
                         ),
                         TextButton(
-                          onPressed: () {
+                          onPressed: () async {
                             _searchController.clear();
                             provider.clearSearch();
-                            provider.disablePreviewMode();
+                            await provider.disablePreviewMode();
+                            await notificationProvider.disablePreviewMode();
                           },
                           style: TextButton.styleFrom(
                             foregroundColor: AppColors.primary,
@@ -207,7 +217,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         : 'Ajukan penawaran Barter, Tukar Tambah, atau Beli di Beranda untuk mulai bernegosiasi.',
                     child: RefreshIndicator(
                       color: AppColors.primary,
-                      onRefresh: provider.refreshThreads,
+                      onRefresh: () async {
+                        await provider.refreshThreads();
+                        await notificationProvider.refreshNotifications();
+                      },
                       child: ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(

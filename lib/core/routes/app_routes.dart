@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:swara/core/widgets/main_shell.dart';
 import 'package:swara/features/communication/screens/chat_list_screen.dart';
 import 'package:swara/features/communication/screens/chat_room_screen.dart';
+import 'package:swara/features/communication/screens/notifications_screen.dart';
 import 'package:swara/features/communication/screens/voice_call_screen.dart';
 
 /// Daftar nama rute terpusat SWARA agar navigasi antar 5 modul seragam.
@@ -27,5 +28,6 @@ class AppRoutes {
         home: (_) => const MainShell(chatTab: ChatListScreen()),
         chatRoom: (_) => const ChatRoomScreen(),
         mockCall: (_) => const VoiceCallScreen(),
+        notifications: (_) => const NotificationsScreen(),
       };
 }

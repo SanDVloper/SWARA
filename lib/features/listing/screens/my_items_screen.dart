@@ -159,7 +159,7 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
   String _statusLabel(String status) {
     switch (status) {
       case 'reserved':
-        return 'Reserved (Terkunci)';
+        return 'Reserved';
       case 'completed':
         return 'Selesai';
       default:
@@ -171,6 +171,9 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<ListingProvider>();
     final textTheme = Theme.of(context).textTheme;
+    final totalCount = provider.myItems.length;
+    final reservedCount =
+        provider.myItems.where((e) => e.status == 'reserved').length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Etalase Barang Saya')),
@@ -187,6 +190,12 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Icon(
+                      Icons.wifi_off_rounded,
+                      size: 48,
+                      color: AppColors.error,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
                     Text(
                       provider.errorMessage!,
                       textAlign: TextAlign.center,
@@ -208,27 +217,35 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.inventory_2_rounded,
-                      size: 48,
-                      color: AppColors.textSecondary,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      'Belum ada barang di etalase Anda.',
-                      style: textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    SwaraButton(
-                      label: 'Unggah Barang Pertama',
-                      icon: Icons.add_rounded,
-                      isFullWidth: false,
-                      onPressed: _openUpload,
-                    ),
-                  ],
+                child: SwaraCard(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.inventory_2_rounded,
+                        size: 52,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'Etalase Anda Masih Kosong',
+                        style: textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Unggah barang preloved Anda untuk mulai barter, tukar tambah, atau jual.',
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      SwaraButton(
+                        label: 'Unggah Barang Pertama',
+                        icon: Icons.add_rounded,
+                        isFullWidth: false,
+                        onPressed: _openUpload,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -237,58 +254,121 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
           return RefreshIndicator(
             onRefresh: () => provider.loadMyItems(),
             child: ListView.separated(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              itemCount: provider.myItems.length,
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              itemCount: provider.myItems.length + 1,
               separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
               itemBuilder: (context, index) {
-                final item = provider.myItems[index];
+                if (index == 0) {
+                  return SwaraCard(
+                    backgroundColor: AppColors.primarySoft,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _SummaryStat(
+                          label: 'Total Barang',
+                          value: '$totalCount',
+                          textTheme: textTheme,
+                        ),
+                        _SummaryStat(
+                          label: 'Reserved',
+                          value: '$reservedCount',
+                          textTheme: textTheme,
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                final item = provider.myItems[index - 1];
                 final isLocked = item.status == 'reserved';
 
                 return SwaraCard(
-                  child: Column(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              style: textTheme.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Text(
-                            _statusLabel(item.status),
-                            style: textTheme.labelSmall?.copyWith(
-                              color: _statusColor(item.status),
-                            ),
-                          ),
-                        ],
+                      ClipRRect(
+                        borderRadius: AppSpacing.inputRadius,
+                        child: item.photoUrls.isNotEmpty
+                            ? Image.network(
+                                item.photoUrls.first,
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => _PhotoPlaceholder(),
+                              )
+                            : _PhotoPlaceholder(),
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        '${BusinessRules.categoryLabel(item.category)} • Rp ${item.estimatedValue}',
-                        style: textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton.icon(
-                            onPressed:
-                                isLocked ? null : () => _showEditDialog(item),
-                            icon: const Icon(Icons.edit_rounded, size: 18),
-                            label: const Text('Ubah'),
-                          ),
-                          TextButton.icon(
-                            onPressed:
-                                isLocked ? null : () => _confirmDelete(item),
-                            icon: const Icon(Icons.delete_rounded, size: 18),
-                            label: const Text('Hapus'),
-                          ),
-                        ],
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.title,
+                                    style: textTheme.titleMedium,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.sm,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _statusColor(item.status)
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: AppSpacing.pillRadius,
+                                  ),
+                                  child: Text(
+                                    _statusLabel(item.status),
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: _statusColor(item.status),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              '${BusinessRules.categoryLabel(item.category)} • Rp ${item.estimatedValue}',
+                              style: textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              'Skor Survey ${item.surveyScore}% • ${item.logisticsType.toUpperCase()}',
+                              style: textTheme.labelSmall,
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: isLocked
+                                      ? null
+                                      : () => _showEditDialog(item),
+                                  icon: const Icon(
+                                    Icons.edit_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Ubah'),
+                                ),
+                                TextButton.icon(
+                                  onPressed: isLocked
+                                      ? null
+                                      : () => _confirmDelete(item),
+                                  icon: const Icon(
+                                    Icons.delete_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Hapus'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -303,6 +383,43 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
         icon: const Icon(Icons.add_rounded),
         label: const Text('Unggah'),
       ),
+    );
+  }
+}
+
+class _SummaryStat extends StatelessWidget {
+  const _SummaryStat({
+    required this.label,
+    required this.value,
+    required this.textTheme,
+  });
+
+  final String label;
+  final String value;
+  final TextTheme textTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: textTheme.titleLarge?.copyWith(color: AppColors.primary),
+        ),
+        Text(label, style: textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+class _PhotoPlaceholder extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 72,
+      height: 72,
+      color: AppColors.primarySoft,
+      child: Icon(Icons.image_rounded, color: AppColors.primary),
     );
   }
 }

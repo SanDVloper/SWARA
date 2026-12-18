@@ -3,11 +3,14 @@ import 'package:provider/provider.dart';
 import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_theme.dart';
 import 'package:swara/features/auth_profile/providers/auth_provider.dart';
+import 'package:swara/features/communication/providers/call_provider.dart';
+import 'package:swara/features/communication/providers/communication_provider.dart';
+import 'package:swara/features/communication/providers/notification_provider.dart';
 import 'package:swara/features/explore/providers/explore_map_provider.dart';
 import 'package:swara/features/explore/providers/explore_provider.dart';
 import 'package:swara/features/explore/providers/item_detail_provider.dart';
-import 'package:swara/features/explore/screens/item_detail_screen.dart';
-import 'package:swara/features/explore/screens/map_screen.dart';
+import 'package:swara/features/listing/providers/listing_provider.dart';
+import 'package:swara/features/transaction/providers/transaction_provider.dart';
 
 /// Root widget aplikasi **SWARA (Switch for All Product Era)**.
 class SwaraApp extends StatelessWidget {
@@ -18,18 +21,6 @@ class SwaraApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final materialApp = MaterialApp(
-      title: 'SWARA',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      initialRoute: AppRoutes.home,
-      routes: {
-        ...AppRoutes.routes,
-        AppRoutes.map: (_) => const MapScreen(),
-        AppRoutes.itemDetail: (_) => const ItemDetailScreen(),
-      },
-    );
-
     return MultiProvider(
       providers: [
         if (authProvider != null)
@@ -38,11 +29,38 @@ class SwaraApp extends StatelessWidget {
           ChangeNotifierProvider<AuthProvider>(
             create: (_) => AuthProvider()..initialize(),
           ),
-        ChangeNotifierProvider(create: (_) => ExploreProvider()),
-        ChangeNotifierProvider(create: (_) => ExploreMapProvider()),
-        ChangeNotifierProvider(create: (_) => ItemDetailProvider()),
+        ChangeNotifierProvider<ExploreProvider>(
+          create: (_) => ExploreProvider(),
+        ),
+        ChangeNotifierProvider<ExploreMapProvider>(
+          create: (_) => ExploreMapProvider(),
+        ),
+        ChangeNotifierProvider<ItemDetailProvider>(
+          create: (_) => ItemDetailProvider(),
+        ),
+        ChangeNotifierProvider<ListingProvider>(
+          create: (_) => ListingProvider(),
+        ),
+        ChangeNotifierProvider<TransactionProvider>(
+          create: (_) => TransactionProvider(),
+        ),
+        ChangeNotifierProvider<CommunicationProvider>(
+          create: (_) => CommunicationProvider(),
+        ),
+        ChangeNotifierProvider<CallProvider>(
+          create: (_) => CallProvider(),
+        ),
+        ChangeNotifierProvider<NotificationProvider>(
+          create: (_) => NotificationProvider(),
+        ),
       ],
-      child: materialApp,
+      child: MaterialApp(
+        title: 'SWARA',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        initialRoute: AppRoutes.home,
+        routes: AppRoutes.routes,
+      ),
     );
   }
 }

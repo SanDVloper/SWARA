@@ -4,7 +4,15 @@ import 'package:swara/features/auth_profile/screens/auth_gate.dart';
 import 'package:swara/features/auth_profile/screens/kyc_screen.dart';
 import 'package:swara/features/auth_profile/screens/login_screen.dart';
 import 'package:swara/features/auth_profile/screens/register_screen.dart';
+import 'package:swara/features/communication/screens/chat_room_screen.dart';
+import 'package:swara/features/communication/screens/notifications_screen.dart';
+import 'package:swara/features/communication/screens/voice_call_screen.dart';
+import 'package:swara/features/explore/models/explore_item.dart';
+import 'package:swara/features/explore/screens/item_detail_screen.dart';
+import 'package:swara/features/explore/screens/map_screen.dart';
+import 'package:swara/features/transaction/models/offer_model.dart';
 import 'package:swara/features/transaction/screens/admin_panel_screen.dart';
+import 'package:swara/features/transaction/screens/create_offer_screen.dart';
 import 'package:swara/features/transaction/screens/escrow_screen.dart';
 import 'package:swara/features/transaction/screens/transaction_list_screen.dart';
 
@@ -32,6 +40,44 @@ class AppRoutes {
         login: (_) => const LoginScreen(),
         register: (_) => const RegisterScreen(),
         kyc: (_) => const KycScreen(),
+        map: (_) => const MapScreen(),
+        itemDetail: (_) => const ItemDetailScreen(),
+        createOffer: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          if (args is OfferItemSummary) {
+            return CreateOfferScreen(targetItem: args);
+          }
+          if (args is ExploreItem) {
+            return CreateOfferScreen(
+              targetItem: OfferItemSummary(
+                id: args.id,
+                ownerId: args.ownerId,
+                title: args.title,
+                category: args.category,
+                transactionModes: args.transactionModes,
+                estimatedValue: args.estimatedValue,
+                weightKg: args.weightKg,
+                isBulky: args.isBulky,
+                logisticsType: args.logisticsType,
+                surveyScore: args.surveyScore,
+                cityLabel: args.cityLabel,
+                status: args.status,
+                photoUrls: args.photoUrls,
+              ),
+            );
+          }
+          if (args is String) {
+            return CreateOfferScreen(targetItemId: args);
+          }
+          if (args is Map) {
+            final item = args['targetItem'];
+            return CreateOfferScreen(
+              targetItem: item is OfferItemSummary ? item : null,
+              targetItemId: args['targetItemId']?.toString(),
+            );
+          }
+          return const CreateOfferScreen();
+        },
         transactions: (_) => const TransactionListScreen(),
         escrowPayment: (context) {
           final args = ModalRoute.of(context)?.settings.arguments;
@@ -43,6 +89,9 @@ class AppRoutes {
           }
           return EscrowScreen(offerId: offerId);
         },
+        chatRoom: (_) => const ChatRoomScreen(),
+        mockCall: (_) => const VoiceCallScreen(),
+        notifications: (_) => const NotificationsScreen(),
         adminPanel: (_) => const AdminPanelScreen(),
         about: (_) => const AboutTeamScreen(),
       };

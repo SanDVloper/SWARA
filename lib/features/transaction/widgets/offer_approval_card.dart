@@ -6,7 +6,8 @@ import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 
 /// Kartu penawaran transaksi untuk menampilkan detail barter/tukar tambah/beli,
-/// status penguncian `reserved`, serta tombol persetujuan atau penolakan.
+/// status penguncian `reserved`, tombol persetujuan/penolakan (T13),
+/// serta navigasi ke pelacak Escrow & COD (T14).
 class OfferApprovalCard extends StatelessWidget {
   const OfferApprovalCard({
     super.key,
@@ -16,6 +17,7 @@ class OfferApprovalCard extends StatelessWidget {
     required this.hasAnyProcessing,
     this.onApprove,
     this.onReject,
+    this.onOpenEscrow,
   });
 
   final OfferModel offer;
@@ -24,6 +26,7 @@ class OfferApprovalCard extends StatelessWidget {
   final bool hasAnyProcessing;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
+  final VoidCallback? onOpenEscrow;
 
   @override
   Widget build(BuildContext context) {
@@ -35,11 +38,13 @@ class OfferApprovalCard extends StatelessWidget {
         ? offer.proposerCity
         : offer.targetOwnerCity;
 
+    final isActiveProcess =
+        offer.isAccepted || offer.isInEscrow || offer.isShipped;
+
     return SwaraCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Baris 1: Pill mode transaksi, logistik, dan status penawaran
           Wrap(
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.xs,
@@ -51,10 +56,10 @@ class OfferApprovalCard extends StatelessWidget {
               ),
               SwaraBadge(
                 label: offer.logisticsLabel,
-                tone: offer.logisticsType == 'cod'
+                tone: offer.isCod
                     ? SwaraBadgeTone.neutral
                     : SwaraBadgeTone.primary,
-                icon: offer.logisticsType == 'cod'
+                icon: offer.isCod
                     ? Icons.handshake_rounded
                     : Icons.verified_user_rounded,
               ),
@@ -66,8 +71,6 @@ class OfferApprovalCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-
-          // Informasi pihak lawan transaksi (nama & kota publik saja)
           Row(
             children: [
               const Icon(
@@ -89,15 +92,11 @@ class OfferApprovalCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-
-          // Barang target
           _ItemSummaryRow(
             roleLabel: isIncoming ? 'Barang Kamu' : 'Barang Target',
             item: offer.targetItem,
             fallbackId: offer.targetItemId,
           ),
-
-          // Barang yang ditawarkan (jika barter / tukar tambah)
           if (offer.offeredItem != null || offer.offeredItemId != null) ...[
             const SizedBox(height: AppSpacing.sm),
             _ItemSummaryRow(
@@ -106,15 +105,15 @@ class OfferApprovalCard extends StatelessWidget {
               fallbackId: offer.offeredItemId ?? '-',
             ),
           ],
-
-          // Tambahan dana / harga beli jika > 0
           if (offer.cashTopup > 0) ...[
             const SizedBox(height: AppSpacing.md),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  offer.type == 'beli' ? 'Nominal Pembelian' : 'Tambahan Tunai',
+                  offer.type == OfferType.beli
+                      ? 'Nominal Pembelian'
+                      : 'Tambahan Tunai',
                   style: textTheme.bodySmall,
                 ),
                 Text(
@@ -124,8 +123,6 @@ class OfferApprovalCard extends StatelessWidget {
               ],
             ),
           ],
-
-          // Peringatan ketimpangan nilai > 20%
           if (offer.hasSignificantValueGap) ...[
             const SizedBox(height: AppSpacing.md),
             _NoticeBox(
@@ -137,14 +134,12 @@ class OfferApprovalCard extends StatelessWidget {
               iconColor: AppColors.warning,
             ),
           ],
-
-          // Penjelasan status khusus T13 (Accepted -> Reserved / Cancelled Reserved)
           if (offer.isAccepted) ...[
             const SizedBox(height: AppSpacing.md),
-            _NoticeBox(
+            const _NoticeBox(
               icon: Icons.lock_rounded,
               message:
-                  'Barang terkunci (reserved). Penawaran ganda lain untuk barang ini otomatis dibatalkan. Lanjutkan proses dalam 48 jam.',
+                  'Barang terkunci (reserved). Penawaran ganda lain otomatis dibatalkan. Lanjutkan Escrow/COD dalam 48 jam.',
               backgroundColor: AppColors.primarySoft,
               borderColor: AppColors.primaryBorder,
               iconColor: AppColors.primary,
@@ -160,8 +155,6 @@ class OfferApprovalCard extends StatelessWidget {
               iconColor: AppColors.error,
             ),
           ],
-
-          // Tombol aksi persetujuan hanya untuk pemilik barang pada penawaran pending
           if (isIncoming && offer.isPending) ...[
             const SizedBox(height: AppSpacing.lg),
             Row(
@@ -186,6 +179,20 @@ class OfferApprovalCard extends StatelessWidget {
                 ),
               ],
             ),
+          ] else if (offer.canOpenEscrowOrCod && onOpenEscrow != null) ...[
+            const SizedBox(height: AppSpacing.lg),
+            SwaraButton(
+              label: isActiveProcess
+                  ? (offer.isCod ? 'Kelola Serah Terima COD' : 'Kelola Escrow & Kirim')
+                  : 'Lihat Detail Transaksi',
+              variant: isActiveProcess
+                  ? SwaraButtonVariant.primary
+                  : SwaraButtonVariant.secondary,
+              icon: offer.isCod
+                  ? Icons.handshake_rounded
+                  : Icons.verified_user_rounded,
+              onPressed: hasAnyProcessing ? null : onOpenEscrow,
+            ),
           ],
         ],
       ),
@@ -194,9 +201,9 @@ class OfferApprovalCard extends StatelessWidget {
 
   SwaraBadgeTone _modeBadgeTone(String mode) {
     switch (mode) {
-      case 'barter':
+      case OfferType.barter:
         return SwaraBadgeTone.accent;
-      case 'tukar_tambah':
+      case OfferType.tukarTambah:
         return SwaraBadgeTone.primary;
       default:
         return SwaraBadgeTone.neutral;
@@ -205,19 +212,19 @@ class OfferApprovalCard extends StatelessWidget {
 
   SwaraBadgeTone _statusBadgeTone(String status) {
     switch (status) {
-      case 'pending':
+      case OfferStatus.pending:
         return SwaraBadgeTone.warning;
-      case 'accepted':
-      case 'completed':
-      case 'auto_completed':
+      case OfferStatus.accepted:
+      case OfferStatus.completed:
+      case OfferStatus.autoCompleted:
         return SwaraBadgeTone.success;
-      case 'in_escrow':
-      case 'shipped':
+      case OfferStatus.inEscrow:
+      case OfferStatus.shipped:
         return SwaraBadgeTone.primary;
-      case 'rejected':
-      case 'cancelled_reserved':
-      case 'disputed':
-      case 'auto_cancelled':
+      case OfferStatus.rejected:
+      case OfferStatus.cancelledReserved:
+      case OfferStatus.disputed:
+      case OfferStatus.autoCancelled:
         return SwaraBadgeTone.error;
       default:
         return SwaraBadgeTone.neutral;
@@ -226,16 +233,23 @@ class OfferApprovalCard extends StatelessWidget {
 
   IconData _statusIcon(String status) {
     switch (status) {
-      case 'pending':
+      case OfferStatus.pending:
         return Icons.schedule_rounded;
-      case 'accepted':
+      case OfferStatus.accepted:
         return Icons.lock_rounded;
-      case 'cancelled_reserved':
+      case OfferStatus.inEscrow:
+        return Icons.account_balance_wallet_rounded;
+      case OfferStatus.shipped:
+        return Icons.local_shipping_rounded;
+      case OfferStatus.disputed:
+        return Icons.report_problem_rounded;
+      case OfferStatus.cancelledReserved:
         return Icons.lock_clock_rounded;
-      case 'rejected':
+      case OfferStatus.rejected:
+      case OfferStatus.autoCancelled:
         return Icons.cancel_rounded;
-      case 'completed':
-      case 'auto_completed':
+      case OfferStatus.completed:
+      case OfferStatus.autoCompleted:
         return Icons.check_circle_rounded;
       default:
         return Icons.info_outline_rounded;

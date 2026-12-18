@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:swara/core/widgets/main_shell.dart';
+import 'package:swara/features/transaction/screens/escrow_screen.dart';
+import 'package:swara/features/transaction/screens/transaction_list_screen.dart';
 
 /// Daftar nama rute terpusat SWARA agar navigasi antar 5 modul seragam.
 class AppRoutes {
@@ -22,5 +24,16 @@ class AppRoutes {
 
   static Map<String, WidgetBuilder> get routes => {
         home: (_) => const MainShell(),
+        transactions: (_) => const TransactionListScreen(),
+        escrowPayment: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          String? offerId;
+          if (args is String) {
+            offerId = args;
+          } else if (args is Map) {
+            offerId = args['offerId']?.toString();
+          }
+          return EscrowScreen(offerId: offerId);
+        },
       };
 }

@@ -5,12 +5,14 @@ import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 import 'package:swara/features/transaction/providers/transaction_provider.dart';
+import 'package:swara/features/transaction/screens/escrow_screen.dart';
 import 'package:swara/features/transaction/widgets/offer_approval_card.dart';
+import 'package:swara/features/transaction/widgets/transaction_feedback_banner.dart';
 
-/// Halaman daftar & persetujuan penawaran transaksi SWARA (Task T13).
+/// Halaman daftar & persetujuan penawaran transaksi SWARA (T13 -> T14).
 ///
-/// Seluruh akses data dan penguncian `reserved` dijalankan melalui
-/// [TransactionProvider], tanpa memanggil Repository atau Supabase langsung.
+/// Seluruh akses data, penguncian `reserved`, dan navigasi ke Escrow/COD
+/// dijalankan melalui [TransactionProvider].
 class TransactionListScreen extends StatelessWidget {
   const TransactionListScreen({super.key, this.provider});
 
@@ -25,16 +27,14 @@ class TransactionListScreen extends StatelessWidget {
       );
     }
 
-    // Jika TransactionProvider belum didaftarkan di MultiProvider root (sebelum integrasi T19),
-    // screen tetap dapat berjalan mandiri dengan provider lokal.
-    bool hasProviderInTree = true;
+    TransactionProvider? existingProvider;
     try {
-      Provider.of<TransactionProvider>(context, listen: false);
-    } catch (_) {
-      hasProviderInTree = false;
+      existingProvider = Provider.of<TransactionProvider>(context, listen: false);
+    } on ProviderNotFoundException {
+      existingProvider = null;
     }
 
-    if (hasProviderInTree) {
+    if (existingProvider != null) {
       return const _TransactionListView();
     }
 
@@ -70,7 +70,7 @@ class _TransactionListViewState extends State<_TransactionListView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Penawaran & Penguncian'),
+        title: const Text('Penawaran & Transaksi'),
         actions: [
           IconButton(
             tooltip: 'Muat ulang penawaran',
@@ -81,7 +81,6 @@ class _TransactionListViewState extends State<_TransactionListView> {
       ),
       body: Column(
         children: [
-          // Pemilih tab Masuk vs Terkirim
           Container(
             color: AppColors.surface,
             padding: const EdgeInsets.fromLTRB(
@@ -90,49 +89,81 @@ class _TransactionListViewState extends State<_TransactionListView> {
               AppSpacing.lg,
               AppSpacing.md,
             ),
-            child: Row(
+            child: Column(
               children: [
-                Expanded(
-                  child: _TabChip(
-                    label: provider.pendingIncomingCount > 0
-                        ? 'Masuk (${provider.pendingIncomingCount})'
-                        : 'Penawaran Masuk',
-                    isSelected: isIncoming,
-                    icon: Icons.inbox_rounded,
-                    onTap: () =>
-                        provider.selectTab(TransactionOfferTab.incoming),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _TabChip(
+                        label: provider.pendingIncomingCount > 0
+                            ? 'Masuk (${provider.pendingIncomingCount})'
+                            : 'Penawaran Masuk',
+                        isSelected: isIncoming,
+                        icon: Icons.inbox_rounded,
+                        onTap: () =>
+                            provider.selectTab(TransactionOfferTab.incoming),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: _TabChip(
+                        label: 'Penawaran Terkirim',
+                        isSelected: !isIncoming,
+                        icon: Icons.outbox_rounded,
+                        onTap: () =>
+                            provider.selectTab(TransactionOfferTab.outgoing),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _TabChip(
-                    label: 'Penawaran Terkirim',
-                    isSelected: !isIncoming,
-                    icon: Icons.outbox_rounded,
-                    onTap: () =>
-                        provider.selectTab(TransactionOfferTab.outgoing),
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      _buildFilterChip(
+                        provider,
+                        TransactionStatusFilter.all,
+                        'Semua',
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      _buildFilterChip(
+                        provider,
+                        TransactionStatusFilter.pending,
+                        'Menunggu',
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      _buildFilterChip(
+                        provider,
+                        TransactionStatusFilter.active,
+                        'Berjalan',
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      _buildFilterChip(
+                        provider,
+                        TransactionStatusFilter.finished,
+                        'Selesai/Batal',
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
           const Divider(height: 1),
-
-          // Banner hasil penguncian reserved / pesan error aksi
           if (provider.actionMessage != null)
-            _ActionFeedbackBanner(
+            TransactionFeedbackBanner(
               message: provider.actionMessage!,
               isError: false,
               onDismiss: provider.clearActionFeedback,
             )
           else if (provider.actionErrorMessage != null)
-            _ActionFeedbackBanner(
+            TransactionFeedbackBanner(
               message: provider.actionErrorMessage!,
               isError: true,
               onDismiss: provider.clearActionFeedback,
             ),
-
-          // Konten utama dengan 4 kondisi wajib (Loading, Empty, Error, Content)
           Expanded(
             child: SwaraStateView(
               isLoading: provider.isLoading,
@@ -142,12 +173,8 @@ class _TransactionListViewState extends State<_TransactionListView> {
               emptyIcon: isIncoming
                   ? Icons.inbox_rounded
                   : Icons.swap_horiz_rounded,
-              emptyTitle: isIncoming
-                  ? 'Belum ada penawaran masuk'
-                  : 'Belum ada penawaran terkirim',
-              emptySubtitle: isIncoming
-                  ? 'Penawaran beli, barter, atau tukar tambah untuk barangmu akan muncul di sini.'
-                  : 'Ajukan penawaran ke barang yang kamu minati dari halaman Detail Barang.',
+              emptyTitle: _emptyTitle(provider.statusFilter, isIncoming),
+              emptySubtitle: _emptySubtitle(provider.statusFilter, isIncoming),
               child: RefreshIndicator(
                 color: AppColors.primary,
                 onRefresh: provider.loadOffers,
@@ -165,6 +192,9 @@ class _TransactionListViewState extends State<_TransactionListView> {
                       hasAnyProcessing: provider.processingOfferId != null,
                       onApprove: () => _confirmAndApprove(context, offer),
                       onReject: () => _showRejectDialog(context, offer),
+                      onOpenEscrow: offer.canOpenEscrowOrCod
+                          ? () => _openEscrowDetail(context, offer.id)
+                          : null,
                     );
                   },
                 ),
@@ -172,6 +202,45 @@ class _TransactionListViewState extends State<_TransactionListView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFilterChip(
+    TransactionProvider provider,
+    TransactionStatusFilter filter,
+    String label,
+  ) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: provider.statusFilter == filter,
+      onSelected: (_) => provider.selectStatusFilter(filter),
+    );
+  }
+
+  String _emptyTitle(TransactionStatusFilter filter, bool isIncoming) {
+    if (filter != TransactionStatusFilter.all) {
+      return 'Tidak ada transaksi pada filter ini';
+    }
+    return isIncoming
+        ? 'Belum ada penawaran masuk'
+        : 'Belum ada penawaran terkirim';
+  }
+
+  String _emptySubtitle(TransactionStatusFilter filter, bool isIncoming) {
+    if (filter != TransactionStatusFilter.all) {
+      return 'Ubah filter status di atas untuk melihat daftar transaksi lainnya.';
+    }
+    return isIncoming
+        ? 'Penawaran beli, barter, atau tukar tambah untuk barangmu akan muncul di sini.'
+        : 'Ajukan penawaran ke barang yang kamu minati dari halaman Detail Barang.';
+  }
+
+  void _openEscrowDetail(BuildContext context, String offerId) {
+    final provider = context.read<TransactionProvider>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EscrowScreen(offerId: offerId, provider: provider),
       ),
     );
   }
@@ -201,9 +270,7 @@ class _TransactionListViewState extends State<_TransactionListView> {
           ],
         ),
         content: Text(
-          'Saat penawaran ini disetujui, barang yang terlibat langsung terkunci '
-          '(reserved) dan semua penawaran ganda lainnya untuk barang tersebut '
-          'akan otomatis dibatalkan.',
+          'Saat penawaran ini disetujui, barang yang terlibat langsung terkunci (reserved) dan semua penawaran ganda lainnya untuk barang tersebut akan otomatis dibatalkan.',
           style: textTheme.bodyMedium,
         ),
         actions: [
@@ -340,71 +407,6 @@ class _TabChip extends StatelessWidget {
                   color: isSelected ? AppColors.primary : AppColors.textSecondary,
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActionFeedbackBanner extends StatelessWidget {
-  const _ActionFeedbackBanner({
-    required this.message,
-    required this.isError,
-    required this.onDismiss,
-  });
-
-  final String message;
-  final bool isError;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final bg = isError ? AppColors.errorSoft : AppColors.successSoft;
-    final border = isError ? AppColors.errorBorder : AppColors.successBorder;
-    final accent = isError ? AppColors.error : AppColors.success;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.lg,
-        0,
-      ),
-      child: SwaraCard(
-        backgroundColor: bg,
-        borderColor: border,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
-          children: [
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.7, end: 1.0),
-              duration: AppSpacing.animEmphasis,
-              curve: Curves.easeOutBack,
-              builder: (context, scale, child) =>
-                  Transform.scale(scale: scale, child: child),
-              child: Icon(
-                isError ? Icons.error_outline_rounded : Icons.check_circle_rounded,
-                size: 20,
-                color: accent,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                message,
-                style: textTheme.bodySmall?.copyWith(
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.close_rounded, size: 18),
-              color: AppColors.textSecondary,
-              visualDensity: VisualDensity.compact,
-              onPressed: onDismiss,
             ),
           ],
         ),

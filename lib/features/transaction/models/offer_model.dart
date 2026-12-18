@@ -67,8 +67,8 @@ class OfferItemSummary {
     required this.id,
     required this.title,
     required this.estimatedValue,
-    required this.status,
-    required this.logisticsType,
+    this.status = 'available',
+    this.logisticsType = LogisticsType.ekspedisi,
     this.ownerId = '',
     this.ownerName,
     this.category = 'fashion',
@@ -104,6 +104,7 @@ class OfferItemSummary {
       weightKg > BusinessRules.codWeightThresholdKg;
 
   String? get firstPhotoUrl => photoUrls.isNotEmpty ? photoUrls.first : null;
+  String? get photoUrl => firstPhotoUrl;
   bool supportsMode(String mode) => transactionModes.contains(mode);
 
   factory OfferItemSummary.fromJson(Map<String, dynamic> json) {
@@ -119,10 +120,16 @@ class OfferItemSummary {
         ? rawModes.map((e) => e.toString()).toList()
         : const <String>[OfferType.barter];
 
+    String? resolvedOwnerName = json['owner_name']?.toString();
+    final ownerProfile = json['public_profiles'] ?? json['owner'];
+    if (resolvedOwnerName == null && ownerProfile is Map) {
+      resolvedOwnerName = ownerProfile['full_name']?.toString();
+    }
+
     return OfferItemSummary(
       id: (json['id'] ?? '').toString(),
       ownerId: (json['owner_id'] ?? '').toString(),
-      ownerName: json['owner_name']?.toString(),
+      ownerName: resolvedOwnerName,
       title: (json['title'] ?? 'Barang tanpa judul').toString(),
       category: (json['category'] ?? 'fashion').toString(),
       transactionModes: modes,
@@ -258,12 +265,16 @@ class OfferModel {
   bool get isDisputed => status == OfferStatus.disputed;
   bool get isAutoCancelled => status == OfferStatus.autoCancelled;
 
+  bool get isBeli => type == OfferType.beli;
+  bool get isBarter => type == OfferType.barter;
+  bool get isTukarTambah => type == OfferType.tukarTambah;
   bool get isCod => logisticsType == LogisticsType.cod;
   bool get isEscrow => logisticsType == LogisticsType.ekspedisi;
   bool get isBarterOrTradeIn =>
       type == OfferType.barter || type == OfferType.tukarTambah;
   bool get hasSignificantValueGap =>
       valueGapPercent > BusinessRules.valueGapWarningThreshold;
+  bool get hasValueGapWarning => hasSignificantValueGap;
 
   /// Transaksi yang telah disetujui dan memiliki alur lanjut Escrow atau COD.
   bool get canOpenEscrowOrCod =>
@@ -452,6 +463,7 @@ class OfferModel {
       };
 
   OfferModel copyWith({
+    String? id,
     String? logisticsType,
     String? status,
     int? proposerDeposit,
@@ -461,6 +473,7 @@ class OfferModel {
     String? paymentMethod,
     DateTime? autoCancelAt,
     DateTime? autoCompleteAt,
+    DateTime? createdAt,
     DateTime? updatedAt,
     OfferItemSummary? targetItem,
     OfferItemSummary? offeredItem,
@@ -470,7 +483,7 @@ class OfferModel {
     String? targetOwnerCity,
   }) {
     return OfferModel(
-      id: id,
+      id: id ?? this.id,
       type: type,
       proposerId: proposerId,
       targetOwnerId: targetOwnerId,
@@ -487,7 +500,7 @@ class OfferModel {
       paymentMethod: paymentMethod ?? this.paymentMethod,
       autoCancelAt: autoCancelAt ?? this.autoCancelAt,
       autoCompleteAt: autoCompleteAt ?? this.autoCompleteAt,
-      createdAt: createdAt,
+      createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       targetItem: targetItem ?? this.targetItem,
       offeredItem: offeredItem ?? this.offeredItem,

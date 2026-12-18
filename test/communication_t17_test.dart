@@ -9,6 +9,8 @@ import 'package:swara/features/communication/providers/call_provider.dart';
 import 'package:swara/features/communication/repositories/call_repository.dart';
 import 'package:swara/features/communication/widgets/incoming_call_banner.dart';
 
+import 'helpers/test_auth_helper.dart';
+
 class _FakeDeniedMicCallRepository extends CallRepository {
   _FakeDeniedMicCallRepository(this.result);
 
@@ -157,7 +159,8 @@ void main() {
     testWidgets(
       'Alur ChatRoomScreen -> ikon telepon -> VoiceCallScreen (Mode Preview) -> Mute/Speaker -> Akhiri -> call_log masuk ke chat',
       (tester) async {
-        await tester.pumpWidget(const SwaraApp());
+        final authProvider = await createTestAuthenticatedAuthProvider();
+        await tester.pumpWidget(SwaraApp(authProvider: authProvider));
         await tester.pumpAndSettle();
 
         // Masuk ke tab Chat -> Mode Preview -> Room Chat Ayu Pratiwi

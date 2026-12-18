@@ -5,7 +5,6 @@ import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/business_rules.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
-import 'package:swara/features/transaction/models/offer_item_summary.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 import 'package:swara/features/transaction/providers/transaction_provider.dart';
 

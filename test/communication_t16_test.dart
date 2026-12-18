@@ -4,6 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:swara/app.dart';
 import 'package:swara/features/communication/providers/communication_provider.dart';
 
+import 'helpers/test_auth_helper.dart';
+
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -71,7 +73,8 @@ void main() {
   testWidgets('Alur UI Tab Chat -> Mode Preview -> Room Chat & validasi kirim pesan', (
     tester,
   ) async {
-    await tester.pumpWidget(const SwaraApp());
+    final authProvider = await createTestAuthenticatedAuthProvider();
+    await tester.pumpWidget(SwaraApp(authProvider: authProvider));
     await tester.pumpAndSettle();
 
     // Pindah ke tab Chat di MainShell

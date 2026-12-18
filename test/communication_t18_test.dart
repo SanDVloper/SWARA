@@ -5,6 +5,8 @@ import 'package:swara/app.dart';
 import 'package:swara/features/communication/models/notification_model.dart';
 import 'package:swara/features/communication/providers/notification_provider.dart';
 
+import 'helpers/test_auth_helper.dart';
+
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -75,7 +77,8 @@ void main() {
     testWidgets(
       'Ikon lonceng ChatListScreen -> NotificationsScreen -> filter -> Simulasi Baru -> Tandai Semua -> badge hilang',
       (tester) async {
-        await tester.pumpWidget(const SwaraApp());
+        final authProvider = await createTestAuthenticatedAuthProvider();
+        await tester.pumpWidget(SwaraApp(authProvider: authProvider));
         await tester.pumpAndSettle();
 
         // Buka tab Chat & aktifkan Mode Preview
@@ -124,7 +127,8 @@ void main() {
     testWidgets(
       'Klik notifikasi tipe chat di NotificationsScreen menandai terbaca dan membuka ChatRoomScreen',
       (tester) async {
-        await tester.pumpWidget(const SwaraApp());
+        final authProvider = await createTestAuthenticatedAuthProvider();
+        await tester.pumpWidget(SwaraApp(authProvider: authProvider));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Chat'));

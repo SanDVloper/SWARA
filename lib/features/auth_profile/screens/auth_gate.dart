@@ -6,11 +6,14 @@ import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/auth_profile/providers/auth_provider.dart';
 import 'package:swara/features/auth_profile/screens/login_screen.dart';
 import 'package:swara/features/auth_profile/screens/profile_screen.dart';
+import 'package:swara/features/communication/screens/chat_list_screen.dart';
+import 'package:swara/features/explore/screens/home_explore_screen.dart';
+import 'package:swara/features/listing/screens/my_items_screen.dart';
 
 /// Gerbang autentikasi utama SWARA sesuai `docs/ARCHITECTURE.md`:
 /// - Sedang memeriksa sesi -> Loading state (`SwaraStateView`)
 /// - Belum login -> `LoginScreen`
-/// - Sudah login -> `MainShell` (4 tab navigasi dengan `ProfileScreen`)
+/// - Sudah login -> `MainShell` (4 tab navigasi lengkap dari 5 modul tim)
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -37,6 +40,9 @@ class AuthGate extends StatelessWidget {
           child: auth.isAuthenticated
               ? const MainShell(
                   key: ValueKey('main-shell'),
+                  exploreTab: HomeExploreScreen(),
+                  uploadTab: MyItemsScreen(),
+                  chatTab: ChatListScreen(),
                   profileTab: ProfileScreen(),
                 )
               : const LoginScreen(key: ValueKey('login-screen')),

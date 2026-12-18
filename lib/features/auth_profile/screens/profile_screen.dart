@@ -485,6 +485,24 @@ class ProfileScreen extends StatelessWidget {
                   },
                 ),
                 const Divider(height: 1),
+                _ProfileMenuTile(
+                  icon: Icons.swap_horiz_rounded,
+                  title: 'Daftar Transaksi & Escrow',
+                  subtitle: 'Penawaran masuk/keluar, status reserved, Escrow & COD',
+                  onTap: () => Navigator.of(context).pushNamed(
+                    AppRoutes.transactions,
+                  ),
+                ),
+                const Divider(height: 1),
+                _ProfileMenuTile(
+                  icon: Icons.notifications_rounded,
+                  title: 'Pusat Notifikasi',
+                  subtitle: 'Pembaruan chat, status penawaran, Escrow & KYC',
+                  onTap: () => Navigator.of(context).pushNamed(
+                    AppRoutes.notifications,
+                  ),
+                ),
+                const Divider(height: 1),
                 if (user.isAdmin) ...[
                   _ProfileMenuTile(
                     icon: Icons.admin_panel_settings_rounded,

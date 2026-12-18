@@ -529,6 +529,15 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
                       ),
                     ],
                   ),
+                  if (_lat != null && _lng != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Titik GPS: ${_lat!.toStringAsFixed(4)}, ${_lng!.toStringAsFixed(4)}',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:swara/core/widgets/main_shell.dart';
+import 'package:swara/features/auth_profile/screens/about_team_screen.dart';
+import 'package:swara/features/auth_profile/screens/auth_gate.dart';
+import 'package:swara/features/auth_profile/screens/kyc_screen.dart';
+import 'package:swara/features/auth_profile/screens/login_screen.dart';
+import 'package:swara/features/auth_profile/screens/register_screen.dart';
 
 /// Daftar nama rute terpusat SWARA agar navigasi antar 5 modul seragam.
 class AppRoutes {
@@ -21,6 +25,10 @@ class AppRoutes {
   static const String about = '/about';
 
   static Map<String, WidgetBuilder> get routes => {
-        home: (_) => const MainShell(),
+        home: (_) => const AuthGate(),
+        login: (_) => const LoginScreen(),
+        register: (_) => const RegisterScreen(),
+        kyc: (_) => const KycScreen(),
+        about: (_) => const AboutTeamScreen(),
       };
 }

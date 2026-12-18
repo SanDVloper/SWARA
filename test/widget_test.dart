@@ -1,8 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:swara/app.dart';
+import 'package:swara/core/theme/app_theme.dart';
 import 'package:swara/core/utils/business_rules.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
+import 'package:swara/core/widgets/main_shell.dart';
 
 void main() {
   setUpAll(() {
@@ -79,8 +81,13 @@ void main() {
     });
   });
 
-  testWidgets('SwaraApp menampilkan 4 tab navigasi utama', (tester) async {
-    await tester.pumpWidget(const SwaraApp());
+  testWidgets('MainShell menampilkan 4 tab navigasi utama', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const MainShell(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('SWARA'), findsOneWidget);

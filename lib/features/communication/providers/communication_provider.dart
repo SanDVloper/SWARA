@@ -23,6 +23,9 @@ class CommunicationProvider extends ChangeNotifier {
   String? _threadsError;
   String _searchQuery = '';
   bool _isPreviewMode = false;
+  Set<String> _archivedOfferIds = {};
+  Set<String> _deletedOfferIds = {};
+  bool _showArchivedOnly = false;
 
   // State room chat aktif (ChatRoomScreen)
   String? _activeOfferId;
@@ -31,10 +34,12 @@ class CommunicationProvider extends ChangeNotifier {
   bool _isLoadingMessages = false;
   String? _messagesError;
   bool _isSending = false;
+  bool _isUpdatingOfferStatus = false;
   String? _sendError;
 
   // Siklus hidup Supabase Realtime subscription
   StreamSubscription<List<MessageModel>>? _messagesSubscription;
+  StreamSubscription<String?>? _offerStatusSubscription;
   bool _isDisposed = false;
 
   // ---------------------------------------------------------------------------
@@ -51,36 +56,75 @@ class CommunicationProvider extends ChangeNotifier {
       _repository.currentUserId ??
       (isPreviewMode ? CommunicationRepository.previewUserId : null);
 
-  List<ChatThreadModel> get threads => List.unmodifiable(_threads);
+  List<ChatThreadModel> get threads => List.unmodifiable(
+    _threads.where((t) => !_deletedOfferIds.contains(t.offerId)),
+  );
   bool get isLoadingThreads => _isLoadingThreads;
   String? get threadsError => _threadsError;
   String get searchQuery => _searchQuery;
+  bool get showArchivedOnly => _showArchivedOnly;
+  bool get isUpdatingOfferStatus => _isUpdatingOfferStatus;
 
-  /// Daftar percakapan yang sudah difilter secara lokal berdasarkan nama lawan
-  /// bicara, judul barang target/barter, atau kota.
+  /// Mengecek apakah percakapan `offerId` sedang berada di folder Arsip.
+  bool isThreadArchived(String offerId) => _archivedOfferIds.contains(offerId);
+
+  /// Jumlah percakapan aktif di daftar utama (tidak diarsipkan & tidak dihapus).
+  int get activeThreadsCount => _threads
+      .where(
+        (t) =>
+            !_deletedOfferIds.contains(t.offerId) &&
+            !_archivedOfferIds.contains(t.offerId),
+      )
+      .length;
+
+  /// Jumlah percakapan di dalam folder Arsip.
+  int get archivedThreadsCount => _threads
+      .where(
+        (t) =>
+            !_deletedOfferIds.contains(t.offerId) &&
+            _archivedOfferIds.contains(t.offerId),
+      )
+      .length;
+
+  /// Daftar percakapan yang sudah difilter berdasarkan status arsip/soft-delete
+  /// serta pencarian lokal (nama lawan bicara, barang, atau kota).
   List<ChatThreadModel> get filteredThreads {
     final query = _searchQuery.trim().toLowerCase();
-    if (query.isEmpty) return List.unmodifiable(_threads);
+    final visible = _threads.where((thread) {
+      if (_deletedOfferIds.contains(thread.offerId)) return false;
+      final isArchived = _archivedOfferIds.contains(thread.offerId);
+      if (_showArchivedOnly != isArchived) return false;
+      if (query.isEmpty) return true;
 
-    return List.unmodifiable(
-      _threads.where((thread) {
-        final partner = thread.partnerName.toLowerCase();
-        final targetItem = thread.targetItemTitle.toLowerCase();
-        final offeredItem = (thread.offeredItemTitle ?? '').toLowerCase();
-        final city = thread.partnerCity.toLowerCase();
-        return partner.contains(query) ||
-            targetItem.contains(query) ||
-            offeredItem.contains(query) ||
-            city.contains(query);
-      }),
-    );
+      final partner = thread.partnerName.toLowerCase();
+      final targetItem = thread.targetItemTitle.toLowerCase();
+      final offeredItem = (thread.offeredItemTitle ?? '').toLowerCase();
+      final city = thread.partnerCity.toLowerCase();
+      return partner.contains(query) ||
+          targetItem.contains(query) ||
+          offeredItem.contains(query) ||
+          city.contains(query);
+    });
+
+    return List.unmodifiable(visible);
+  }
+
+  /// Daftar riwayat pembelian & transaksi barang dari data offers user
+  /// (termasuk transaksi yang sudah diarsipkan agar riwayat tetap lengkap).
+  List<ChatThreadModel> get purchaseHistoryThreads {
+    final items = _threads
+        .where((t) => t.offerType == 'beli' || t.isCurrentUserProposer || t.isCompleted)
+        .toList()
+      ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+    return List.unmodifiable(items);
   }
 
   bool get isThreadsEmpty => filteredThreads.isEmpty;
 
   /// Jumlah total thread/notifikasi chat yang belum dibaca untuk badge lonceng AppBar.
-  int get unreadNotificationCount =>
-      _threads.fold(0, (total, thread) => total + thread.unreadCount);
+  int get unreadNotificationCount => _threads
+      .where((t) => !_deletedOfferIds.contains(t.offerId))
+      .fold(0, (total, thread) => total + thread.unreadCount);
 
   bool get hasUnreadNotifications => unreadNotificationCount > 0;
 
@@ -148,6 +192,11 @@ class CommunicationProvider extends ChangeNotifier {
     if (_repository.isAuthenticated) {
       _isPreviewMode = false;
       try {
+        final userId = _repository.currentUserId!;
+        final flags = await _repository.loadLocalChatFlags(userId);
+        _archivedOfferIds = flags.archivedIds;
+        _deletedOfferIds = flags.deletedIds;
+
         final fetched = await _repository.fetchChatThreads();
         _threads = fetched;
         _threadsError = null;
@@ -163,12 +212,25 @@ class CommunicationProvider extends ChangeNotifier {
       return;
     }
 
-    // Jika belum login & Mode Preview aktif, muat data simulasi lokal.
+    // Jika belum login & Mode Preview aktif, muat data simulasi lokal langsung.
     if (_isPreviewMode) {
       _threads = _repository.getPreviewThreads();
       _threadsError = null;
       _isLoadingThreads = false;
       _safeNotify();
+
+      // Sinkronkan flag arsip/hapus tersimpan secara non-blocking bila tersedia.
+      unawaited(
+        _repository
+            .loadLocalChatFlags(CommunicationRepository.previewUserId)
+            .then((flags) {
+              if (_isDisposed || !_isPreviewMode) return;
+              if (flags.archivedIds.isEmpty && flags.deletedIds.isEmpty) return;
+              _archivedOfferIds = {..._archivedOfferIds, ...flags.archivedIds};
+              _deletedOfferIds = {..._deletedOfferIds, ...flags.deletedIds};
+              _safeNotify();
+            }),
+      );
       return;
     }
 
@@ -181,6 +243,50 @@ class CommunicationProvider extends ChangeNotifier {
 
   /// Menyegarkan daftar percakapan (cocok dipanggil dari `RefreshIndicator`).
   Future<void> refreshThreads() => loadThreads(showLoading: false);
+
+  /// Berpindah antara daftar chat utama (`false`) dan folder Arsip (`true`).
+  void setShowArchivedOnly(bool value) {
+    if (_showArchivedOnly == value) return;
+    _showArchivedOnly = value;
+    _safeNotify();
+  }
+
+  /// Mengarsipkan atau membuka arsip satu percakapan secara persisten lokal.
+  Future<bool> toggleArchiveThread(String offerId) async {
+    final next = Set<String>.from(_archivedOfferIds);
+    final nowArchived = !next.contains(offerId);
+    if (nowArchived) {
+      next.add(offerId);
+    } else {
+      next.remove(offerId);
+    }
+    _archivedOfferIds = next;
+    _safeNotify();
+
+    final uid = activeUserId;
+    if (uid != null) {
+      await _repository.saveArchivedChatIds(uid, _archivedOfferIds);
+    }
+    return nowArchived;
+  }
+
+  /// Menghapus/menyembunyikan percakapan secara lokal (soft-delete) tanpa
+  /// menghapus baris transaksi di database Supabase.
+  Future<void> deleteThread(String offerId) async {
+    _deletedOfferIds = {..._deletedOfferIds, offerId};
+    _archivedOfferIds = Set<String>.from(_archivedOfferIds)..remove(offerId);
+    if (_activeOfferId == offerId) {
+      await closeChatRoom();
+    } else {
+      _safeNotify();
+    }
+
+    final uid = activeUserId;
+    if (uid != null) {
+      await _repository.saveDeletedChatIds(uid, _deletedOfferIds);
+      await _repository.saveArchivedChatIds(uid, _archivedOfferIds);
+    }
+  }
 
   /// Mengubah kata kunci pencarian percakapan secara lokal.
   void setSearchQuery(String query) {
@@ -271,6 +377,7 @@ class CommunicationProvider extends ChangeNotifier {
       _safeNotify();
 
       _startRealtimeSubscription(offerId);
+      _startOfferStatusSubscription(offerId);
     } catch (error) {
       if (_isDisposed || _activeOfferId != offerId) return;
 
@@ -294,6 +401,7 @@ class CommunicationProvider extends ChangeNotifier {
   /// tidak terjadi memory leak atau duplicate listener saat berpindah room.
   Future<void> closeChatRoom() async {
     await _cancelMessagesSubscription();
+    await _cancelOfferStatusSubscription();
     _activeOfferId = null;
     _activeThread = null;
     _messages = [];
@@ -301,7 +409,51 @@ class CommunicationProvider extends ChangeNotifier {
     _sendError = null;
     _isLoadingMessages = false;
     _isSending = false;
+    _isUpdatingOfferStatus = false;
     _safeNotify();
+  }
+
+  /// Mengonfirmasi transaksi COD pada room chat aktif telah selesai (`completed`)
+  /// sekaligus mencatat pesan info singkat di dalam ruang chat.
+  Future<bool> confirmCodCompleted(String offerId) async {
+    final target = _activeOfferId == offerId
+        ? _activeThread
+        : _findThreadByOfferId(offerId);
+    if (target == null || !target.isCod || target.isCompleted) return false;
+    if (_isUpdatingOfferStatus) return false;
+
+    _isUpdatingOfferStatus = true;
+    _sendError = null;
+    _safeNotify();
+
+    try {
+      if (!_repository.isAuthenticated && _isPreviewMode) {
+        _repository.markPreviewCodCompleted(offerId);
+      } else {
+        await _repository.confirmCodCompleted(offerId);
+      }
+
+      if (_isDisposed) return false;
+
+      _updateThreadStatusLocally(offerId, 'completed');
+
+      // Catat pesan singkat agar kedua pihak melihat konfirmasi COD di riwayat chat.
+      await sendMessage(
+        'Transaksi COD telah dikonfirmasi selesai.',
+        messageType: MessageType.offerCard,
+      );
+      return true;
+    } catch (error) {
+      if (_isDisposed) return false;
+      _sendError = _friendlyErrorMessage(
+        error,
+        fallback: 'Gagal mengonfirmasi status COD selesai. Coba lagi.',
+      );
+      return false;
+    } finally {
+      _isUpdatingOfferStatus = false;
+      _safeNotify();
+    }
   }
 
   /// Mengirim pesan baru pada room chat aktif setelah lolos validasi input.
@@ -415,6 +567,41 @@ class CommunicationProvider extends ChangeNotifier {
         );
   }
 
+  void _startOfferStatusSubscription(String offerId) {
+    unawaited(_cancelOfferStatusSubscription());
+    _offerStatusSubscription = _repository
+        .watchOfferStatus(offerId)
+        .listen((newStatus) {
+          if (_isDisposed || _activeOfferId != offerId || newStatus == null) {
+            return;
+          }
+          _updateThreadStatusLocally(offerId, newStatus);
+        }, onError: (_) {});
+  }
+
+  Future<void> _cancelOfferStatusSubscription() async {
+    final subscription = _offerStatusSubscription;
+    _offerStatusSubscription = null;
+    if (subscription != null) {
+      await subscription.cancel();
+    }
+  }
+
+  void _updateThreadStatusLocally(String offerId, String newStatus) {
+    final index = _threads.indexWhere((t) => t.offerId == offerId);
+    if (index != -1 && _threads[index].offerStatus != newStatus) {
+      final updated = _threads[index].copyWith(offerStatus: newStatus);
+      final updatedList = List<ChatThreadModel>.from(_threads);
+      updatedList[index] = updated;
+      _threads = updatedList;
+    }
+
+    if (_activeOfferId == offerId && _activeThread != null) {
+      _activeThread = _activeThread!.copyWith(offerStatus: newStatus);
+    }
+    _safeNotify();
+  }
+
   Future<void> _cancelMessagesSubscription() async {
     final subscription = _messagesSubscription;
     _messagesSubscription = null;
@@ -491,6 +678,11 @@ class CommunicationProvider extends ChangeNotifier {
     _messagesSubscription = null;
     if (subscription != null) {
       unawaited(subscription.cancel());
+    }
+    final statusSub = _offerStatusSubscription;
+    _offerStatusSubscription = null;
+    if (statusSub != null) {
+      unawaited(statusSub.cancel());
     }
     super.dispose();
   }

@@ -86,3 +86,12 @@
   - Memverifikasi `flutter analyze` & `flutter test` lulus tanpa error.
   - File diubah: `lib/features/communication/repositories/call_repository.dart`, `docs/ai-log/Indra.md`.
 - **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji panggilan suara 2 arah Chrome <-> Android & Android <-> Android]
+
+### 2026-12-19 | T16 - Fitur Arsip/Hapus Chat (Long Press), Riwayat Pembelian & Indikator COD Selesai
+- **Prompt Asli:** "Halo, saya Putu Indra Mahardika (Indra), PIC modul komunikasi proyek SWARA (T16–T18). Masalah WebRTC audio (T17) sudah beres setelah pemasangan TURN server. Sekarang tolong tambahkan 3 fitur baru pada modul chat (`lib/features/communication/`) agar bisa langsung diuji: 1. Aksi Arsip & Hapus Chat dengan Tekan Lama (Long Press)... 2. Ikon Keranjang Riwayat Pembelian di Header Tampilan Chat... 3. Indikator Status 'COD Selesai' di Dalam Ruang Chat... 4. Verifikasi & Build Aplikasi (`flutter build apk --debug`)..."
+- **Tindakan Agen:**
+  - Menambahkan penyimpanan flag arsip & soft-delete lokal (`SharedPreferences` per user, tanpa mengubah skema SQL), `watchOfferStatus()` Realtime, serta `confirmCodCompleted()` di `CommunicationRepository` & `CommunicationProvider`.
+  - Menambahkan `onLongPress` Bottom Sheet (Arsipkan/Buka Arsip + Hapus Chat dengan konfirmasi), tab chip `Utama`/`Arsip`, dan ikon keranjang `Icons.shopping_bag_rounded` → modal `PurchaseHistorySheet` di `ChatListScreen`.
+  - Menambahkan `CodStatusBanner` (`Menunggu COD` + aksi `Selesai COD` → banner hijau `COD Selesai` dengan `Icons.check_circle_rounded`) di `ChatRoomScreen`, widget test baru, serta build APK debug.
+  - File diubah/dibuat: `chat_thread_model.dart`, `communication_repository.dart`, `communication_provider.dart`, `chat_list_screen.dart`, `chat_room_screen.dart`, `offer_context_card.dart`, `purchase_history_sheet.dart`, `cod_status_banner.dart`, `test/communication_t16_test.dart`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah menginstal `app-debug.apk` di HP Android dan menguji Long Press Arsip/Hapus, Riwayat Pembelian, & COD Selesai]

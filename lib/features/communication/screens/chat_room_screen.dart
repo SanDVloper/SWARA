@@ -11,6 +11,7 @@ import 'package:swara/features/communication/providers/communication_provider.da
 import 'package:swara/features/communication/providers/notification_provider.dart';
 import 'package:swara/features/communication/screens/notifications_screen.dart';
 import 'package:swara/features/communication/screens/voice_call_screen.dart';
+import 'package:swara/features/communication/widgets/cod_status_banner.dart';
 import 'package:swara/features/communication/widgets/incoming_call_banner.dart';
 import 'package:swara/features/communication/widgets/message_bubble.dart';
 import 'package:swara/features/communication/widgets/offer_context_card.dart';
@@ -214,6 +215,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Future<void> _confirmCodCompleted(ChatThreadModel thread) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: AppSpacing.cardRadius),
+          title: const Text('Konfirmasi COD Selesai?'),
+          content: Text(
+            'Pastikan serah terima fisik untuk "${thread.targetItemTitle}" '
+            'telah diperiksa dan selesai dengan ${thread.partnerName}.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.success,
+                foregroundColor: AppColors.surface,
+              ),
+              child: const Text('Ya, COD Selesai'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final provider = context.read<CommunicationProvider>();
+    final ok = await provider.confirmCodCompleted(thread.offerId);
+    if (!mounted) return;
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Transaksi COD berhasil ditandai selesai.'),
+        ),
+      );
+    } else if (provider.sendError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(provider.sendError!)),
+      );
+      provider.clearSendError();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<CommunicationProvider>();
@@ -323,6 +374,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 AppSpacing.sm,
               ),
               child: OfferContextCard(thread: activeThread),
+            ),
+
+          // Indikator status COD (Menunggu COD / COD Selesai dengan ikon centang hijau)
+          if (activeThread != null && activeThread.isCod)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: AnimatedSwitcher(
+                duration: AppSpacing.animNormal,
+                switchInCurve: AppSpacing.animCurve,
+                switchOutCurve: AppSpacing.animCurve,
+                child: CodStatusBanner(
+                  key: ValueKey('cod-banner-${activeThread.offerStatus}'),
+                  thread: activeThread,
+                  isUpdating: provider.isUpdatingOfferStatus,
+                  onConfirmCodCompleted: () =>
+                      _confirmCodCompleted(activeThread),
+                ),
+              ),
             ),
 
           // Daftar pesan real-time dibungkus SwaraStateView

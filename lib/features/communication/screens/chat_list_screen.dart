@@ -13,6 +13,7 @@ import 'package:swara/features/communication/providers/notification_provider.dar
 import 'package:swara/features/communication/screens/chat_room_screen.dart';
 import 'package:swara/features/communication/screens/notifications_screen.dart';
 import 'package:swara/features/communication/widgets/offer_context_card.dart';
+import 'package:swara/features/communication/widgets/purchase_history_sheet.dart';
 
 /// Halaman Daftar Chat SWARA (Tab `Chat` di `MainShell` — Task T16).
 ///
@@ -63,6 +64,162 @@ class _ChatListScreenState extends State<ChatListScreen> {
     );
   }
 
+  void _openPurchaseHistory() {
+    PurchaseHistorySheet.show(context);
+  }
+
+  Future<void> _showThreadOptionsSheet(ChatThreadModel thread) async {
+    final provider = context.read<CommunicationProvider>();
+    final isArchived = provider.isThreadArchived(thread.offerId);
+    final textTheme = Theme.of(context).textTheme;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSpacing.rCard),
+        ),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: AppSpacing.pillRadius,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(thread.partnerName, style: textTheme.titleMedium),
+                const SizedBox(height: 2),
+                Text(
+                  thread.targetItemTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    isArchived
+                        ? Icons.unarchive_rounded
+                        : Icons.archive_rounded,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    isArchived ? 'Buka Arsip' : 'Arsipkan Chat',
+                    style: textTheme.bodyLarge,
+                  ),
+                  subtitle: Text(
+                    isArchived
+                        ? 'Kembalikan percakapan ini ke daftar utama'
+                        : 'Pindahkan percakapan ke tab Arsip tanpa menghapus pesan',
+                    style: textTheme.bodySmall,
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    final archivedNow = await provider.toggleArchiveThread(
+                      thread.offerId,
+                    );
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          archivedNow
+                              ? 'Chat dengan ${thread.partnerName} diarsipkan.'
+                              : 'Chat dengan ${thread.partnerName} dikembalikan ke daftar utama.',
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.error,
+                  ),
+                  title: Text(
+                    'Hapus Chat',
+                    style: textTheme.bodyLarge?.copyWith(
+                      color: AppColors.error,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Sembunyikan percakapan ini dari daftar chat kamu',
+                    style: textTheme.bodySmall,
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _confirmDeleteThread(thread);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmDeleteThread(ChatThreadModel thread) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: AppSpacing.cardRadius),
+          title: const Text('Hapus Chat?'),
+          content: Text(
+            'Percakapan dengan ${thread.partnerName} untuk "${thread.targetItemTitle}" '
+            'akan dihapus dari daftar chat kamu. Riwayat transaksi tetap aman.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: AppColors.surface,
+              ),
+              child: const Text('Hapus'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    await context.read<CommunicationProvider>().deleteThread(thread.offerId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Chat dengan ${thread.partnerName} telah dihapus.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<CommunicationProvider>();
@@ -89,6 +246,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Riwayat Pembelian',
+            onPressed: _openPurchaseHistory,
+            icon: const Icon(Icons.shopping_bag_rounded),
+          ),
           _NotificationBellButton(
             unreadCount: notificationProvider.unreadCount,
             onPressed: _openNotifications,
@@ -199,6 +361,38 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   ),
                 ),
 
+                // Filter tab Utama vs Arsip
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: Text('Utama (${provider.activeThreadsCount})'),
+                        selected: !provider.showArchivedOnly,
+                        onSelected: (_) => provider.setShowArchivedOnly(false),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      ChoiceChip(
+                        avatar: Icon(
+                          Icons.archive_rounded,
+                          size: 16,
+                          color: provider.showArchivedOnly
+                              ? AppColors.surface
+                              : AppColors.textSecondary,
+                        ),
+                        label: Text('Arsip (${provider.archivedThreadsCount})'),
+                        selected: provider.showArchivedOnly,
+                        onSelected: (_) => provider.setShowArchivedOnly(true),
+                      ),
+                    ],
+                  ),
+                ),
+
                 // Daftar percakapan dengan SwaraStateView (Loading, Empty, Error, Success)
                 Expanded(
                   child: SwaraStateView(
@@ -208,13 +402,19 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     isEmpty: provider.isThreadsEmpty,
                     emptyIcon: provider.searchQuery.isNotEmpty
                         ? Icons.search_off_rounded
-                        : Icons.chat_bubble_outline_rounded,
+                        : (provider.showArchivedOnly
+                              ? Icons.archive_rounded
+                              : Icons.chat_bubble_outline_rounded),
                     emptyTitle: provider.searchQuery.isNotEmpty
                         ? 'Percakapan tidak ditemukan'
-                        : 'Belum ada percakapan',
+                        : (provider.showArchivedOnly
+                              ? 'Belum ada chat diarsipkan'
+                              : 'Belum ada percakapan'),
                     emptySubtitle: provider.searchQuery.isNotEmpty
                         ? 'Coba kata kunci lain untuk nama pengguna atau nama barang.'
-                        : 'Ajukan penawaran Barter, Tukar Tambah, atau Beli di Beranda untuk mulai bernegosiasi.',
+                        : (provider.showArchivedOnly
+                              ? 'Tekan lama pada percakapan di daftar Utama untuk mengarsipkannya.'
+                              : 'Ajukan penawaran Barter, Tukar Tambah, atau Beli di Beranda untuk mulai bernegosiasi.'),
                     child: RefreshIndicator(
                       color: AppColors.primary,
                       onRefresh: () async {
@@ -237,6 +437,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                           return _ChatThreadCard(
                             thread: thread,
                             onTap: () => _openChatRoom(thread),
+                            onLongPress: () => _showThreadOptionsSheet(thread),
                           );
                         },
                       ),
@@ -317,10 +518,15 @@ class _UnauthenticatedChatView extends StatelessWidget {
 }
 
 class _ChatThreadCard extends StatelessWidget {
-  const _ChatThreadCard({required this.thread, required this.onTap});
+  const _ChatThreadCard({
+    required this.thread,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   final ChatThreadModel thread;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   static final DateFormat _timeFormat = DateFormat('HH:mm');
   static final DateFormat _dateFormat = DateFormat('dd MMM');
@@ -341,17 +547,19 @@ class _ChatThreadCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final (statusLabel, statusTone) = OfferBadgeHelper.statusMeta(
-      thread.offerStatus,
-    );
+    final (statusLabel, statusTone) = thread.isCodCompleted
+        ? ('COD Selesai', SwaraBadgeTone.success)
+        : OfferBadgeHelper.statusMeta(thread.offerStatus);
 
     final previewText = (thread.lastMessage?.trim().isNotEmpty ?? false)
         ? thread.lastMessage!.trim()
         : 'Belum ada pesan. Ketuk untuk mulai negosiasi.';
 
-    return SwaraCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(AppSpacing.md),
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: SwaraCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -492,13 +700,20 @@ class _ChatThreadCard extends StatelessWidget {
                       ),
                       tone: OfferBadgeHelper.modeTone(thread.offerType),
                     ),
-                    SwaraBadge(label: statusLabel, tone: statusTone),
+                    SwaraBadge(
+                      label: statusLabel,
+                      tone: statusTone,
+                      icon: thread.isCodCompleted
+                          ? Icons.check_circle_rounded
+                          : null,
+                    ),
                   ],
                 ),
               ],
             ),
           ),
         ],
+      ),
       ),
     );
   }

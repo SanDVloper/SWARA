@@ -153,6 +153,35 @@ void main() {
         provider.dispose();
       },
     );
+
+    test(
+      'buildRtcConfiguration memuat STUN utama+cadangan serta TURN opsional dari env',
+      () {
+        final defaultConfig = CallRepository.buildRtcConfiguration(
+          envOverride: const {},
+        );
+        final defaultServers =
+            defaultConfig['iceServers'] as List<Map<String, dynamic>>;
+        expect(defaultServers.length, 2);
+        expect(defaultServers[0]['urls'], 'stun:stun.l.google.com:19302');
+        expect(defaultServers[1]['urls'], 'stun:stun1.l.google.com:19302');
+        expect(defaultConfig['sdpSemantics'], 'unified-plan');
+
+        final withTurn = CallRepository.buildRtcConfiguration(
+          envOverride: const {
+            'TURN_URL': 'turn:relay.swara.local:3478',
+            'TURN_USERNAME': 'swara_user',
+            'TURN_CREDENTIAL': 'secret_pass',
+          },
+        );
+        final turnServers =
+            withTurn['iceServers'] as List<Map<String, dynamic>>;
+        expect(turnServers.length, 3);
+        expect(turnServers[2]['urls'], 'turn:relay.swara.local:3478');
+        expect(turnServers[2]['username'], 'swara_user');
+        expect(turnServers[2]['credential'], 'secret_pass');
+      },
+    );
   });
 
   group('UI VoiceCallScreen & IncomingCallBanner T17', () {

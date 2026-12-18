@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -10,7 +11,8 @@ import 'package:swara/features/communication/models/call_signal_model.dart';
 /// Repository sinyal & audio WebRTC untuk fitur Real-Time Voice Call (T17).
 ///
 /// Satu-satunya lapisan yang berinteraksi langsung dengan:
-/// - `flutter_webrtc` (STUN Google publik, `RTCPeerConnection`, audio stream)
+/// - `flutter_webrtc` (STUN Google publik + TURN opsional dari `.env`,
+///   `RTCPeerConnection`, audio stream, & routing speakerphone)
 /// - `permission_handler` (izin mikrofon perangkat)
 /// - Supabase Realtime Broadcast Channel (`call:<offer_id>`) untuk bertukar
 ///   SDP Offer, SDP Answer, ICE Candidates, serta sinyal hangup/reject.
@@ -19,16 +21,68 @@ class CallRepository {
 
   final SupabaseClient? _overrideClient;
 
-  /// Konfigurasi ICE/STUN publik Google untuk negosiasi koneksi P2P WebRTC.
-  static const Map<String, dynamic> rtcConfiguration = {
-    'iceServers': [
-      {'urls': 'stun:stun.l.google.com:19302'},
-    ],
-  };
+  /// Daftar STUN publik bawaan Google (utama + cadangan).
+  static const List<Map<String, dynamic>> defaultIceServers = [
+    {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun1.l.google.com:19302'},
+  ];
+
+  /// Membangun konfigurasi `RTCPeerConnection` (STUN utama + cadangan, serta
+  /// TURN server opsional dari `.env` untuk jaringan 4G / CGNAT ketat).
+  ///
+  /// Variabel opsional di `.env`:
+  /// - `TURN_URL` (contoh: `turn:relay.example.com:3478` atau `turns:...`)
+  /// - `TURN_USERNAME`
+  /// - `TURN_CREDENTIAL`
+  static Map<String, dynamic> buildRtcConfiguration({
+    Map<String, String>? envOverride,
+  }) {
+    final iceServers = <Map<String, dynamic>>[
+      ...defaultIceServers.map((e) => Map<String, dynamic>.from(e)),
+    ];
+
+    final envMap = envOverride ?? _readEnvSafely();
+    final turnUrl = (envMap['TURN_URL'] ?? '').trim();
+    final turnUsername = (envMap['TURN_USERNAME'] ?? '').trim();
+    final turnCredential = (envMap['TURN_CREDENTIAL'] ?? '').trim();
+
+    final hasValidTurn =
+        turnUrl.isNotEmpty &&
+        (turnUrl.startsWith('turn:') || turnUrl.startsWith('turns:')) &&
+        !turnUrl.contains('your-turn-server');
+
+    if (hasValidTurn) {
+      iceServers.add({
+        'urls': turnUrl,
+        if (turnUsername.isNotEmpty) 'username': turnUsername,
+        if (turnCredential.isNotEmpty) 'credential': turnCredential,
+      });
+    }
+
+    return {
+      'iceServers': iceServers,
+      'sdpSemantics': 'unified-plan',
+    };
+  }
+
+  static Map<String, String> _readEnvSafely() {
+    try {
+      if (dotenv.isInitialized) {
+        return dotenv.env;
+      }
+    } catch (_) {
+      // Abaikan bila dotenv belum diinisialisasi (mis. pada unit test).
+    }
+    return const {};
+  }
 
   /// Constraint media khusus panggilan suara (audio-only, tanpa video).
   static const Map<String, dynamic> _audioConstraints = {
-    'audio': true,
+    'audio': {
+      'echoCancellation': true,
+      'noiseSuppression': true,
+      'autoGainControl': true,
+    },
     'video': false,
   };
 
@@ -142,6 +196,9 @@ class CallRepository {
           if (senderId.isNotEmpty && senderId == currentUserId) {
             return;
           }
+          debugPrint(
+            'SWARA WebRTC: terima broadcast "$eventName" dari $senderId',
+          );
           onSignal(
             CallSignalMessage(
               event: eventName,
@@ -161,6 +218,10 @@ class CallRepository {
 
     final subscribed = Completer<void>();
     channel.subscribe((status, [error]) {
+      debugPrint(
+        'SWARA WebRTC: channel $channelName status=${status.name}'
+        '${error != null ? ' error=$error' : ''}',
+      );
       if (subscribed.isCompleted) return;
       if (status == RealtimeSubscribeStatus.subscribed) {
         subscribed.complete();
@@ -203,6 +264,7 @@ class CallRepository {
     final senderId = currentUserId;
     if (channel == null || senderId == null) return;
 
+    debugPrint('SWARA WebRTC: kirim broadcast "$event"');
     await channel.sendBroadcastMessage(
       event: event,
       payload: {
@@ -224,7 +286,7 @@ class CallRepository {
     required String callerName,
     required void Function(RTCPeerConnectionState state) onConnectionState,
   }) async {
-    await closePeerConnection();
+    await closePeerConnection(clearPendingCandidates: true);
     await _initPeerConnection(
       offerId: offerId,
       onConnectionState: onConnectionState,
@@ -245,12 +307,15 @@ class CallRepository {
   }
 
   /// Menerima panggilan suara masuk sebagai penerima (Callee):
+  /// mempertahankan antrean ICE candidate yang sudah datang saat berdering,
   /// memasang remote SDP Offer, membuat SDP Answer, lalu mengirim `call_answer`.
   Future<void> acceptIncomingOffer({
     required IncomingCallOffer incomingCall,
     required void Function(RTCPeerConnectionState state) onConnectionState,
   }) async {
-    await closePeerConnection();
+    // Jangan hapus _pendingRemoteCandidates agar ICE candidate dari pemanggil
+    // yang datang selama ponsel berdering tidak hilang sebelum Answer dikirim.
+    await closePeerConnection(clearPendingCandidates: false);
     await _initPeerConnection(
       offerId: incomingCall.offerId,
       onConnectionState: onConnectionState,
@@ -301,9 +366,16 @@ class CallRepository {
     );
 
     if (_peerConnection != null && _hasRemoteDescription) {
+      debugPrint(
+        'SWARA WebRTC: pasang remote ice_candidate (${candidate.sdpMid})',
+      );
       await _peerConnection!.addCandidate(candidate);
     } else {
       _pendingRemoteCandidates.add(candidate);
+      debugPrint(
+        'SWARA WebRTC: antre remote ice_candidate '
+        '(total antrean: ${_pendingRemoteCandidates.length})',
+      );
     }
   }
 
@@ -324,20 +396,35 @@ class CallRepository {
     for (final track in stream.getAudioTracks()) {
       track.enabled = !muted;
     }
+    debugPrint('SWARA WebRTC: local audio muted=$muted');
   }
 
-  /// Mengaktifkan atau mematikan speakerphone perangkat.
+  /// Mengaktifkan atau mematikan speakerphone perangkat secara eksplisit.
   Future<void> setSpeakerphone(bool enabled) async {
     try {
       await Helper.setSpeakerphoneOn(enabled);
-    } catch (_) {
-      // Abaikan jika platform tidak mendukung kontrol speakerphone.
+      debugPrint('SWARA WebRTC: speakerphone=$enabled');
+    } catch (error) {
+      debugPrint('SWARA WebRTC: gagal atur speakerphone ($error)');
     }
   }
 
+  /// Memastikan semua audio track lokal & remote aktif serta speakerphone
+  /// sesuai pilihan user ketika panggilan tersambung.
+  Future<void> applyConnectedAudioRouting({
+    required bool muted,
+    required bool speakerOn,
+  }) async {
+    await setMuted(muted);
+    _enableRemoteAudioTracks(_remoteStream);
+    await setSpeakerphone(speakerOn);
+  }
+
   /// Menutup `RTCPeerConnection` dan menghentikan seluruh track audio lokal/remote.
-  Future<void> closePeerConnection() async {
-    _pendingRemoteCandidates.clear();
+  Future<void> closePeerConnection({bool clearPendingCandidates = true}) async {
+    if (clearPendingCandidates) {
+      _pendingRemoteCandidates.clear();
+    }
     _hasRemoteDescription = false;
 
     final local = _localStream;
@@ -368,7 +455,7 @@ class CallRepository {
 
   /// Membersihkan sesi WebRTC sekaligus channel signaling Supabase.
   Future<void> disposeAll() async {
-    await closePeerConnection();
+    await closePeerConnection(clearPendingCandidates: true);
     await leaveSignalChannel();
   }
 
@@ -380,7 +467,13 @@ class CallRepository {
     required String offerId,
     required void Function(RTCPeerConnectionState state) onConnectionState,
   }) async {
-    final pc = await createPeerConnection(rtcConfiguration);
+    final config = buildRtcConfiguration();
+    final iceList = config['iceServers'] as List<dynamic>;
+    debugPrint(
+      'SWARA WebRTC: buat PeerConnection dengan ${iceList.length} ICE server(s)',
+    );
+
+    final pc = await createPeerConnection(config);
     _peerConnection = pc;
 
     final localStream = await navigator.mediaDevices.getUserMedia(
@@ -388,12 +481,23 @@ class CallRepository {
     );
     _localStream = localStream;
 
+    // Pastikan seluruh audio track lokal dalam kondisi aktif sebelum ditambahkan.
+    for (final track in localStream.getAudioTracks()) {
+      track.enabled = true;
+      debugPrint(
+        'SWARA WebRTC: local audio track siap (id=${track.id}, enabled=${track.enabled})',
+      );
+    }
+
     for (final track in localStream.getTracks()) {
       await pc.addTrack(track, localStream);
     }
 
     pc.onIceCandidate = (RTCIceCandidate candidate) {
       if (candidate.candidate == null || candidate.candidate!.isEmpty) return;
+      debugPrint(
+        'SWARA WebRTC: kirim local ice_candidate (${candidate.sdpMid})',
+      );
       unawaited(
         _broadcast(CallSignalEvent.iceCandidate, {
           'offer_id': offerId,
@@ -404,15 +508,48 @@ class CallRepository {
       );
     };
 
+    pc.onIceConnectionState = (RTCIceConnectionState state) {
+      debugPrint('SWARA WebRTC: onIceConnectionState -> ${state.name}');
+    };
+
     pc.onTrack = (RTCTrackEvent event) {
+      debugPrint(
+        'SWARA WebRTC: onTrack kind=${event.track.kind} id=${event.track.id} '
+        'streams=${event.streams.length}',
+      );
+      if (event.track.kind == 'audio') {
+        event.track.enabled = true;
+      }
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams.first;
+        _enableRemoteAudioTracks(_remoteStream);
       }
     };
 
+    // Fallback untuk beberapa perangkat Android yang memicu onAddStream.
+    pc.onAddStream = (MediaStream stream) {
+      debugPrint(
+        'SWARA WebRTC: onAddStream id=${stream.id} '
+        'audioTracks=${stream.getAudioTracks().length}',
+      );
+      _remoteStream = stream;
+      _enableRemoteAudioTracks(stream);
+    };
+
     pc.onConnectionState = (RTCPeerConnectionState state) {
+      debugPrint('SWARA WebRTC: onConnectionState -> ${state.name}');
       onConnectionState(state);
     };
+  }
+
+  void _enableRemoteAudioTracks(MediaStream? stream) {
+    if (stream == null) return;
+    for (final track in stream.getAudioTracks()) {
+      track.enabled = true;
+      debugPrint(
+        'SWARA WebRTC: remote audio track aktif (id=${track.id}, enabled=${track.enabled})',
+      );
+    }
   }
 
   Future<void> _flushPendingIceCandidates() async {
@@ -421,12 +558,15 @@ class CallRepository {
 
     final queued = List<RTCIceCandidate>.from(_pendingRemoteCandidates);
     _pendingRemoteCandidates.clear();
+    debugPrint(
+      'SWARA WebRTC: memasang ${queued.length} antrean remote ice_candidate',
+    );
 
     for (final candidate in queued) {
       try {
         await pc.addCandidate(candidate);
-      } catch (_) {
-        // Lanjutkan candidate berikutnya bila salah satu gagal.
+      } catch (error) {
+        debugPrint('SWARA WebRTC: gagal pasang antrean candidate ($error)');
       }
     }
   }

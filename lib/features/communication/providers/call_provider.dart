@@ -491,6 +491,17 @@ class CallProvider extends ChangeNotifier {
       _startDurationTimer();
       _safeNotify();
     }
+
+    // Pastikan routing audio (mikrofon, remote track, & speakerphone Android)
+    // diterapkan secara eksplisit saat panggilan berstatus connected.
+    if (!_isPreviewCall && _callRepository.isAuthenticated) {
+      unawaited(
+        _callRepository.applyConnectedAudioRouting(
+          muted: _isMuted,
+          speakerOn: _isSpeakerOn,
+        ),
+      );
+    }
   }
 
   void _startDurationTimer() {

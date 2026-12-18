@@ -281,20 +281,24 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                     // Kartu ringkas konteks barang & penawaran
                     if (thread != null) _CallOfferSummaryCard(thread: thread),
 
-                    // Panel fallback error / izin mikrofon ditolak
+                    // Panel fallback error (pisahkan error izin mikrofon vs error koneksi WebRTC)
                     if (status == CallStatus.error) ...[
                       const SizedBox(height: AppSpacing.lg),
                       _CallErrorFallbackCard(
                         message:
                             callProvider.errorMessage ??
                             'Terjadi kendala saat menghubungkan panggilan suara.',
+                        isMicPermissionError:
+                            callProvider.isMicPermissionDenied,
                         isPermanentlyDenied:
                             callProvider.isMicPermissionPermanentlyDenied,
                         onOpenSettings: () =>
                             callProvider.openDeviceAppSettings(),
-                        onRetry: thread != null
-                            ? () => callProvider.startOutgoingCall(thread)
-                            : null,
+                        onRetry: callProvider.incomingOffer != null
+                            ? () => callProvider.acceptCall()
+                            : (thread != null
+                                  ? () => callProvider.startOutgoingCall(thread)
+                                  : null),
                       ),
                     ],
                   ],
@@ -526,12 +530,14 @@ class _CallOfferSummaryCard extends StatelessWidget {
 class _CallErrorFallbackCard extends StatelessWidget {
   const _CallErrorFallbackCard({
     required this.message,
+    required this.isMicPermissionError,
     required this.isPermanentlyDenied,
     required this.onOpenSettings,
     this.onRetry,
   });
 
   final String message;
+  final bool isMicPermissionError;
   final bool isPermanentlyDenied;
   final VoidCallback onOpenSettings;
   final VoidCallback? onRetry;
@@ -539,6 +545,12 @@ class _CallErrorFallbackCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final headerIcon = isMicPermissionError
+        ? Icons.mic_off_rounded
+        : Icons.wifi_off_rounded;
+    final headerTitle = isMicPermissionError
+        ? 'Izin Mikrofon Diperlukan'
+        : 'Koneksi Panggilan Gagal';
 
     return SwaraCard(
       backgroundColor: AppColors.errorSoft,
@@ -549,15 +561,15 @@ class _CallErrorFallbackCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.mic_off_rounded,
+              Icon(
+                headerIcon,
                 size: 20,
                 color: AppColors.error,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'Akses Mikrofon / Koneksi Diperlukan',
+                  headerTitle,
                   style: textTheme.titleSmall?.copyWith(color: AppColors.error),
                 ),
               ),

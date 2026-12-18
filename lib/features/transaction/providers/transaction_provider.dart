@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:swara/features/transaction/models/admin_models.dart';
 import 'package:swara/features/transaction/models/dispute_model.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 import 'package:swara/features/transaction/repositories/transaction_repository.dart';
@@ -9,10 +10,13 @@ enum TransactionOfferTab { incoming, outgoing }
 /// Filter ringkas status penawaran & transaksi berjalan (T13 -> T14).
 enum TransactionStatusFilter { all, pending, active, finished }
 
-/// Provider state manajemen modul Transaksi (T13 Reserved + T14 Escrow & COD).
+/// Tab aktif pada Panel Admin Escrow (T15).
+enum AdminPanelTab { disputes, kyc, moderation }
+
+/// Provider state manajemen modul Transaksi (T13 Reserved, T14 Escrow & COD, T15 Admin).
 ///
-/// State daftar penawaran (T13) dan state detail Escrow/COD (T14) dipisahkan
-/// agar pesan umpan balik maupun loading tidak saling menimpa saat navigasi.
+/// State daftar penawaran (T13), detail Escrow/COD (T14), dan Panel Admin (T15)
+/// dipisahkan agar pesan umpan balik maupun loading tidak saling menimpa.
 class TransactionProvider extends ChangeNotifier {
   TransactionProvider({TransactionRepository? repository})
       : _repository = repository ?? TransactionRepository();
@@ -40,6 +44,18 @@ class TransactionProvider extends ChangeNotifier {
   String? _detailActionErrorMessage;
   String _selectedPaymentMethod = PaymentChannel.qris;
 
+  // --- State Panel Admin Escrow (T15) ---
+  bool _isAdminLoading = false;
+  bool _isAdminAuthorized = false;
+  String? _adminErrorMessage;
+  String? _adminProcessingId;
+  String? _adminActionMessage;
+  String? _adminActionErrorMessage;
+  AdminPanelTab _adminTab = AdminPanelTab.disputes;
+  List<DisputeModel> _adminDisputes = const [];
+  List<AdminKycSubmission> _adminKycQueue = const [];
+  List<AdminModerationItem> _adminModerationItems = const [];
+
   // Getters T13 (List)
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
@@ -59,6 +75,33 @@ class TransactionProvider extends ChangeNotifier {
   String? get detailActionMessage => _detailActionMessage;
   String? get detailActionErrorMessage => _detailActionErrorMessage;
   String get selectedPaymentMethod => _selectedPaymentMethod;
+
+  // Getters T15 (Admin Escrow)
+  bool get isAdminLoading => _isAdminLoading;
+  bool get isAdminAuthorized => _isAdminAuthorized;
+  String? get adminErrorMessage => _adminErrorMessage;
+  String? get adminProcessingId => _adminProcessingId;
+  String? get adminActionMessage => _adminActionMessage;
+  String? get adminActionErrorMessage => _adminActionErrorMessage;
+  AdminPanelTab get adminTab => _adminTab;
+  List<DisputeModel> get adminDisputes => List.unmodifiable(_adminDisputes);
+  List<AdminKycSubmission> get adminKycQueue =>
+      List.unmodifiable(_adminKycQueue);
+  List<AdminModerationItem> get adminModerationItems =>
+      List.unmodifiable(_adminModerationItems);
+
+  int get openDisputeCount => _adminDisputes.where((d) => d.isOpen).length;
+  int get pendingKycCount => _adminKycQueue.where((k) => k.isPending).length;
+  int get hiddenItemsCount =>
+      _adminModerationItems.where((i) => i.isHidden).length;
+
+  bool get isAdminTabEmpty => switch (_adminTab) {
+        AdminPanelTab.disputes => _adminDisputes.isEmpty,
+        AdminPanelTab.kyc => _adminKycQueue.isEmpty,
+        AdminPanelTab.moderation => _adminModerationItems.isEmpty,
+      };
+
+  bool isProcessingAdminItem(String id) => _adminProcessingId == id;
 
   String? get currentUserId => _repository.currentUserId;
 
@@ -442,6 +485,192 @@ class TransactionProvider extends ChangeNotifier {
     _detailActionMessage = null;
     _detailActionErrorMessage = null;
     notifyListeners();
+  }
+
+  // --- Metode Panel Admin Escrow (T15) ---
+
+  void selectAdminTab(AdminPanelTab tab) {
+    if (_adminTab == tab) return;
+    _adminTab = tab;
+    notifyListeners();
+  }
+
+  void clearAdminFeedback() {
+    if (_adminActionMessage == null && _adminActionErrorMessage == null) {
+      return;
+    }
+    _adminActionMessage = null;
+    _adminActionErrorMessage = null;
+    notifyListeners();
+  }
+
+  /// Memverifikasi peran `admin` lalu memuat antrean sengketa, KYC, dan moderasi (T15).
+  Future<void> loadAdminPanel() async {
+    _isAdminLoading = true;
+    _adminErrorMessage = null;
+    notifyListeners();
+
+    try {
+      final isAdmin = await _repository.isCurrentUserAdmin();
+      _isAdminAuthorized = isAdmin;
+
+      if (!isAdmin) {
+        _adminDisputes = const [];
+        _adminKycQueue = const [];
+        _adminModerationItems = const [];
+        return;
+      }
+
+      final results = await Future.wait([
+        _repository.fetchAdminDisputes(),
+        _repository.fetchAdminKycQueue(),
+        _repository.fetchAdminModerationItems(),
+      ]);
+
+      _adminDisputes = results[0] as List<DisputeModel>;
+      _adminKycQueue = results[1] as List<AdminKycSubmission>;
+      _adminModerationItems = results[2] as List<AdminModerationItem>;
+    } catch (e) {
+      _adminErrorMessage = _cleanErrorMessage(e);
+    } finally {
+      _isAdminLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Memutus sengketa Escrow (`resolved_refund` atau `resolved_release`) via RPC `resolve_dispute` (T15).
+  Future<bool> resolveAdminDispute({
+    required DisputeModel dispute,
+    required String resolution,
+    String adminNote = '',
+  }) async {
+    if (_adminProcessingId != null) return false;
+    if (!dispute.isOpen) {
+      _adminActionErrorMessage = 'Sengketa ini sudah memiliki putusan Admin.';
+      notifyListeners();
+      return false;
+    }
+
+    final trimmedNote = adminNote.trim();
+    if (trimmedNote.length < 5) {
+      _adminActionErrorMessage =
+          'Catatan putusan Admin wajib diisi minimal 5 karakter.';
+      notifyListeners();
+      return false;
+    }
+
+    return _runAdminAction(
+      targetId: dispute.id,
+      action: () async {
+        final result = await _repository.resolveDispute(
+          disputeId: dispute.id,
+          resolution: resolution,
+          adminNote: trimmedNote,
+        );
+        final refreshed = await Future.wait([
+          _repository.fetchAdminDisputes(),
+          _repository.fetchAdminModerationItems(),
+        ]);
+        _adminDisputes = refreshed[0] as List<DisputeModel>;
+        _adminModerationItems = refreshed[1] as List<AdminModerationItem>;
+        return result.isRefund
+            ? 'Sengketa diputus Refund ke pengaju/pembeli. Status transaksi diperbarui & notifikasi terkirim ke kedua pihak.'
+            : 'Sengketa diputus Release Escrow. Dana dilepas & notifikasi terkirim ke kedua pihak.';
+      },
+    );
+  }
+
+  /// Menyetujui atau menolak pengajuan KYC pengguna (T15).
+  Future<bool> reviewAdminKyc({
+    required AdminKycSubmission submission,
+    required String nextStatus,
+    String note = '',
+  }) async {
+    if (_adminProcessingId != null) return false;
+
+    final trimmedNote = note.trim();
+    if (nextStatus == KycStatus.rejected && trimmedNote.length < 5) {
+      _adminActionErrorMessage =
+          'Alasan penolakan KYC wajib diisi minimal 5 karakter.';
+      notifyListeners();
+      return false;
+    }
+
+    return _runAdminAction(
+      targetId: submission.id,
+      action: () async {
+        final updated = await _repository.reviewKycSubmission(
+          submission: submission,
+          nextStatus: nextStatus,
+          note: trimmedNote,
+        );
+        _adminKycQueue = _adminKycQueue
+            .map((item) => item.id == updated.id ? updated : item)
+            .toList()
+          ..sort((a, b) {
+            if (a.isPending != b.isPending) return a.isPending ? -1 : 1;
+            return 0;
+          });
+        return nextStatus == KycStatus.verified
+            ? 'KYC ${submission.fullName} disetujui dan notifikasi telah dikirim.'
+            : 'KYC ${submission.fullName} ditolak dan notifikasi telah dikirim.';
+      },
+    );
+  }
+
+  /// Menonaktifkan (`hidden`) atau memulihkan (`available`) listing barang (T15).
+  Future<bool> moderateAdminItem({
+    required AdminModerationItem item,
+    required String nextStatus,
+    String reason = '',
+  }) async {
+    if (_adminProcessingId != null) return false;
+
+    final trimmedReason = reason.trim();
+    if (nextStatus == ModerationItemStatus.hidden && trimmedReason.length < 5) {
+      _adminActionErrorMessage =
+          'Alasan penonaktifan barang wajib diisi minimal 5 karakter.';
+      notifyListeners();
+      return false;
+    }
+
+    return _runAdminAction(
+      targetId: item.id,
+      action: () async {
+        final updated = await _repository.moderateItemStatus(
+          item: item,
+          nextStatus: nextStatus,
+          reason: trimmedReason,
+        );
+        _adminModerationItems = _adminModerationItems
+            .map((entry) => entry.id == updated.id ? updated : entry)
+            .toList();
+        return nextStatus == ModerationItemStatus.hidden
+            ? 'Listing "${item.title}" dinonaktifkan & pemilik diberi notifikasi.'
+            : 'Listing "${item.title}" diaktifkan kembali.';
+      },
+    );
+  }
+
+  Future<bool> _runAdminAction({
+    required String targetId,
+    required Future<String> Function() action,
+  }) async {
+    _adminProcessingId = targetId;
+    _adminActionMessage = null;
+    _adminActionErrorMessage = null;
+    notifyListeners();
+
+    try {
+      _adminActionMessage = await action();
+      return true;
+    } catch (e) {
+      _adminActionErrorMessage = _cleanErrorMessage(e);
+      return false;
+    } finally {
+      _adminProcessingId = null;
+      notifyListeners();
+    }
   }
 
   void _upsertOfferInList(OfferModel updated) {

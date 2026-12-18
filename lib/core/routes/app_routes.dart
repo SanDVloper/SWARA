@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:swara/core/widgets/main_shell.dart';
+import 'package:swara/features/transaction/screens/admin_panel_screen.dart';
 import 'package:swara/features/transaction/screens/escrow_screen.dart';
 import 'package:swara/features/transaction/screens/transaction_list_screen.dart';
 
@@ -35,5 +36,6 @@ class AppRoutes {
           }
           return EscrowScreen(offerId: offerId);
         },
+        adminPanel: (_) => const AdminPanelScreen(),
       };
 }

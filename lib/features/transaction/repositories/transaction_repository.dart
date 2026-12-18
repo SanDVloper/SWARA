@@ -3,14 +3,15 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/core/utils/business_rules.dart';
+import 'package:swara/features/transaction/models/admin_models.dart';
 import 'package:swara/features/transaction/models/dispute_model.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 
 /// Repository transaksi SWARA (satu-satunya lapisan yang mengakses Supabase).
 ///
 /// Menangani daftar penawaran & penguncian `reserved` (T13) via RPC `accept_offer`,
-/// serta alur Escrow, COD, pengiriman, konfirmasi selesai/batal, pengajuan
-/// sengketa (`public.disputes`), dan simulasi tenggat otomatis (T14).
+/// alur Escrow, COD, sengketa, dan tenggat otomatis (T14), serta fitur
+/// Panel Admin Escrow: verifikasi KYC, moderasi barang, dan putusan sengketa (T15).
 class TransactionRepository {
   TransactionRepository({SupabaseClient? client}) : _overrideClient = client;
 
@@ -726,6 +727,330 @@ class TransactionRepository {
     }
   }
 
+  /// Mengecek apakah pengguna aktif memiliki role `'admin'` pada `public.profiles` (T15).
+  Future<bool> isCurrentUserAdmin() async {
+    final userId = _requireUserId('mengakses Panel Admin Escrow');
+
+    try {
+      final row = await _client
+          .from('profiles')
+          .select('role')
+          .eq('id', userId)
+          .maybeSingle();
+
+      return (row?['role']?.toString() ?? 'user') == 'admin';
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty
+            ? e.message
+            : 'Gagal memverifikasi peran Admin Escrow.',
+      );
+    }
+  }
+
+  /// Mengambil daftar seluruh sengketa untuk Panel Admin Escrow (T15).
+  Future<List<DisputeModel>> fetchAdminDisputes() async {
+    await _requireAdminUser('memuat daftar sengketa Escrow');
+
+    try {
+      final rows = await _client
+          .from('disputes')
+          .select('''
+            *,
+            offer:offers!disputes_offer_id_fkey(
+              $_offerSelectQuery
+            )
+          ''')
+          .order('created_at', ascending: false);
+
+      final disputeMaps = List<Map<String, dynamic>>.from(rows);
+      if (disputeMaps.isEmpty) return const [];
+
+      final userIds = <String>{};
+      for (final row in disputeMaps) {
+        final reporterId = row['reporter_id']?.toString();
+        if (reporterId != null && reporterId.isNotEmpty) {
+          userIds.add(reporterId);
+        }
+        final offerMap = row['offer'];
+        if (offerMap is Map) {
+          final proposerId = offerMap['proposer_id']?.toString();
+          final targetOwnerId = offerMap['target_owner_id']?.toString();
+          if (proposerId != null && proposerId.isNotEmpty) {
+            userIds.add(proposerId);
+          }
+          if (targetOwnerId != null && targetOwnerId.isNotEmpty) {
+            userIds.add(targetOwnerId);
+          }
+        }
+      }
+
+      final profileMap = await _fetchPublicProfilesByIds(userIds);
+      final list = disputeMaps.map((row) {
+        final reporterId = row['reporter_id']?.toString();
+        final rawOffer = row['offer'];
+        final hydratedOffer = rawOffer is Map
+            ? _hydrateOffer(Map<String, dynamic>.from(rawOffer), profileMap)
+            : null;
+        return DisputeModel.fromJson({
+          ...row,
+          'reporter_name': profileMap[reporterId]?['full_name'],
+        }).copyWith(offer: hydratedOffer);
+      }).toList();
+
+      list.sort((a, b) {
+        if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+        final bDate = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final aDate = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return bDate.compareTo(aDate);
+      });
+      return list;
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty
+            ? e.message
+            : 'Gagal memuat daftar sengketa Admin Escrow.',
+      );
+    }
+  }
+
+  /// Memutus sengketa Escrow secara atomik melalui RPC `resolve_dispute` (T15).
+  ///
+  /// RPC di database otomatis memperbarui status `disputes`, `offers`, `items`,
+  /// serta mengirim notifikasi ke `proposer_id` dan `target_owner_id`.
+  Future<DisputeResolutionResult> resolveDispute({
+    required String disputeId,
+    required String resolution,
+    String adminNote = '',
+  }) async {
+    await _requireAdminUser('memutus sengketa Escrow');
+    if (!DisputeStatus.resolutions.contains(resolution)) {
+      throw ArgumentError(
+        'Resolusi harus resolved_refund atau resolved_release.',
+      );
+    }
+
+    try {
+      final response = await _client.rpc(
+        'resolve_dispute',
+        params: {
+          'p_dispute_id': disputeId,
+          'p_resolution': resolution,
+          'p_admin_note': adminNote.trim(),
+        },
+      );
+
+      if (response is Map<String, dynamic>) {
+        return DisputeResolutionResult.fromJson(response);
+      }
+      if (response is Map) {
+        return DisputeResolutionResult.fromJson(
+          Map<String, dynamic>.from(response),
+        );
+      }
+
+      throw Exception('Respons server tidak valid saat memutus sengketa.');
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty ? e.message : 'Gagal memutus sengketa Escrow.',
+      );
+    }
+  }
+
+  /// Mengambil daftar pengajuan KYC (`pending`, `verified`, `rejected`) untuk Admin (T15).
+  Future<List<AdminKycSubmission>> fetchAdminKycQueue() async {
+    await _requireAdminUser('memuat antrean verifikasi KYC');
+
+    try {
+      final rows = await _client
+          .from('profiles')
+          .select(
+            'id, full_name, city_label, is_under_17, kyc_status, '
+            'kyc_doc_type, kyc_doc_url, created_at',
+          )
+          .inFilter('kyc_status', [
+            KycStatus.pending,
+            KycStatus.verified,
+            KycStatus.rejected,
+          ])
+          .order('updated_at', ascending: false);
+
+      final submissions = <AdminKycSubmission>[];
+      for (final raw in List<Map<String, dynamic>>.from(rows)) {
+        final item = AdminKycSubmission.fromJson(raw);
+        final resolvedUrl = await _resolveKycDocUrl(item.kycDocUrl);
+        submissions.add(item.copyWith(kycDocUrl: resolvedUrl));
+      }
+
+      submissions.sort((a, b) {
+        if (a.isPending != b.isPending) return a.isPending ? -1 : 1;
+        return 0;
+      });
+      return submissions;
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty ? e.message : 'Gagal memuat antrean verifikasi KYC.',
+      );
+    }
+  }
+
+  /// Menyetujui (`verified`) atau menolak (`rejected`) pengajuan KYC pengguna (T15).
+  Future<AdminKycSubmission> reviewKycSubmission({
+    required AdminKycSubmission submission,
+    required String nextStatus,
+    String note = '',
+  }) async {
+    await _requireAdminUser('memverifikasi KYC pengguna');
+    if (nextStatus != KycStatus.verified && nextStatus != KycStatus.rejected) {
+      throw ArgumentError('Status KYC harus verified atau rejected.');
+    }
+    final trimmedNote = note.trim();
+    if (nextStatus == KycStatus.rejected && trimmedNote.isEmpty) {
+      throw ArgumentError('Alasan penolakan KYC wajib diisi.');
+    }
+
+    try {
+      final updated = await _client
+          .from('profiles')
+          .update({
+            'kyc_status': nextStatus,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', submission.id)
+          .select('id')
+          .maybeSingle();
+
+      if (updated == null) {
+        throw Exception(
+          'Status KYC gagal diperbarui. Periksa izin Admin Escrow pada server.',
+        );
+      }
+
+      await _sendNotification(
+        userId: submission.id,
+        title: nextStatus == KycStatus.verified
+            ? 'Verifikasi KYC Disetujui'
+            : 'Verifikasi KYC Ditolak',
+        body: nextStatus == KycStatus.verified
+            ? 'Identitasmu telah diverifikasi oleh Admin Escrow. Kamu siap bertransaksi di SWARA.'
+            : 'Pengajuan KYC ditolak oleh Admin Escrow. Alasan: $trimmedNote',
+        type: 'kyc',
+        relatedId: submission.id,
+      );
+
+      return submission.copyWith(kycStatus: nextStatus);
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty
+            ? e.message
+            : 'Gagal memperbarui status verifikasi KYC.',
+      );
+    }
+  }
+
+  /// Mengambil daftar seluruh barang untuk moderasi listing oleh Admin (T15).
+  Future<List<AdminModerationItem>> fetchAdminModerationItems() async {
+    await _requireAdminUser('memuat daftar moderasi barang');
+
+    try {
+      final rows = await _client
+          .from('items')
+          .select(
+            'id, owner_id, title, description, category, estimated_value, '
+            'logistics_type, survey_score, minus_note, photo_urls, city_label, '
+            'status, created_at',
+          )
+          .order('created_at', ascending: false);
+
+      final itemMaps = List<Map<String, dynamic>>.from(rows);
+      if (itemMaps.isEmpty) return const [];
+
+      final ownerIds = itemMaps
+          .map((row) => row['owner_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final profileMap = await _fetchPublicProfilesByIds(ownerIds);
+
+      return itemMaps.map((row) {
+        final ownerId = row['owner_id']?.toString();
+        return AdminModerationItem.fromJson({
+          ...row,
+          'owner_name': profileMap[ownerId]?['full_name'],
+        });
+      }).toList();
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty
+            ? e.message
+            : 'Gagal memuat daftar barang untuk moderasi.',
+      );
+    }
+  }
+
+  /// Menonaktifkan (`hidden`) atau mengaktifkan kembali (`available`) barang (T15).
+  Future<AdminModerationItem> moderateItemStatus({
+    required AdminModerationItem item,
+    required String nextStatus,
+    String reason = '',
+  }) async {
+    await _requireAdminUser('memoderasi listing barang');
+    if (nextStatus != ModerationItemStatus.hidden &&
+        nextStatus != ModerationItemStatus.available) {
+      throw ArgumentError('Status moderasi harus hidden atau available.');
+    }
+    if (!item.canBeModerated) {
+      throw StateError(
+        'Barang yang sedang berstatus reserved atau selesai tidak dapat dimoderasi langsung.',
+      );
+    }
+    final trimmedReason = reason.trim();
+    if (nextStatus == ModerationItemStatus.hidden && trimmedReason.isEmpty) {
+      throw ArgumentError('Alasan penonaktifan barang wajib diisi.');
+    }
+
+    try {
+      final updated = await _client
+          .from('items')
+          .update({
+            'status': nextStatus,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', item.id)
+          .inFilter('status', [
+            ModerationItemStatus.available,
+            ModerationItemStatus.hidden,
+          ])
+          .select('id')
+          .maybeSingle();
+
+      if (updated == null) {
+        throw Exception(
+          'Status barang tidak dapat diubah karena sudah reserved/berubah atau izin ditolak.',
+        );
+      }
+
+      await _sendNotification(
+        userId: item.ownerId,
+        title: nextStatus == ModerationItemStatus.hidden
+            ? 'Barang Dinonaktifkan Admin'
+            : 'Barang Diaktifkan Kembali',
+        body: nextStatus == ModerationItemStatus.hidden
+            ? 'Listing "${item.title}" dinonaktifkan karena moderasi kategori/aturan. Alasan: $trimmedReason'
+            : 'Listing "${item.title}" telah diaktifkan kembali oleh Admin Escrow.',
+        type: 'offer',
+        relatedId: item.id,
+      );
+
+      return item.copyWith(status: nextStatus);
+    } on PostgrestException catch (e) {
+      throw Exception(
+        e.message.isNotEmpty
+            ? e.message
+            : 'Gagal memperbarui status moderasi barang.',
+      );
+    }
+  }
+
   String _requireUserId(String actionLabel) {
     final userId = currentUserId;
     if (userId == null) {
@@ -734,6 +1059,32 @@ class TransactionRepository {
       );
     }
     return userId;
+  }
+
+  Future<String> _requireAdminUser(String actionLabel) async {
+    final userId = _requireUserId(actionLabel);
+    final isAdmin = await isCurrentUserAdmin();
+    if (!isAdmin) {
+      throw StateError(
+        'Akses ditolak. Hanya pengguna dengan peran Admin Escrow yang dapat $actionLabel.',
+      );
+    }
+    return userId;
+  }
+
+  Future<String?> _resolveKycDocUrl(String? rawUrl) async {
+    if (rawUrl == null || rawUrl.trim().isEmpty) return null;
+    final trimmed = rawUrl.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    try {
+      return await _client.storage
+          .from('kyc-docs')
+          .createSignedUrl(trimmed, 300);
+    } catch (_) {
+      return trimmed;
+    }
   }
 
   String _requireParticipant(OfferModel offer, String actionLabel) {
@@ -856,7 +1207,12 @@ class TransactionRepository {
         userIds.add(targetOwnerId);
       }
     }
+    return _fetchPublicProfilesByIds(userIds);
+  }
 
+  Future<Map<String, Map<String, dynamic>>> _fetchPublicProfilesByIds(
+    Set<String> userIds,
+  ) async {
     if (userIds.isEmpty) return const {};
 
     final profiles = await _client

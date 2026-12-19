@@ -174,6 +174,8 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
     final totalCount = provider.myItems.length;
     final reservedCount =
         provider.myItems.where((e) => e.status == 'reserved').length;
+    final completedCount =
+        provider.myItems.where((e) => e.status == 'completed').length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Etalase Barang Saya')),
@@ -272,6 +274,11 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
                         _SummaryStat(
                           label: 'Reserved',
                           value: '$reservedCount',
+                          textTheme: textTheme,
+                        ),
+                        _SummaryStat(
+                          label: 'Terjual',
+                          value: '$completedCount',
                           textTheme: textTheme,
                         ),
                       ],

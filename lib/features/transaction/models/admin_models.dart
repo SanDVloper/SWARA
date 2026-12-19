@@ -30,6 +30,9 @@ class AdminKycSubmission {
     required this.kycStatus,
     this.kycDocType,
     this.kycDocUrl,
+    this.birthDate,
+    this.phone,
+    this.fullAddress,
     this.createdAt,
   });
 
@@ -40,6 +43,9 @@ class AdminKycSubmission {
   final String kycStatus;
   final String? kycDocType;
   final String? kycDocUrl;
+  final String? birthDate;
+  final String? phone;
+  final String? fullAddress;
   final DateTime? createdAt;
 
   bool get isPending => kycStatus == KycStatus.pending;
@@ -80,6 +86,9 @@ class AdminKycSubmission {
       kycStatus: (json['kyc_status'] ?? KycStatus.unverified).toString(),
       kycDocType: json['kyc_doc_type']?.toString(),
       kycDocUrl: json['kyc_doc_url']?.toString(),
+      birthDate: json['birth_date']?.toString(),
+      phone: json['phone']?.toString(),
+      fullAddress: json['full_address']?.toString(),
       createdAt: _parseDate(json['created_at']),
     );
   }
@@ -96,6 +105,9 @@ class AdminKycSubmission {
       kycStatus: kycStatus ?? this.kycStatus,
       kycDocType: kycDocType,
       kycDocUrl: kycDocUrl ?? this.kycDocUrl,
+      birthDate: birthDate,
+      phone: phone,
+      fullAddress: fullAddress,
       createdAt: createdAt,
     );
   }

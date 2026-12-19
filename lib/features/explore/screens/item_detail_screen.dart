@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/business_rules.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
+import 'package:swara/features/auth_profile/providers/auth_provider.dart';
+import 'package:swara/features/communication/providers/communication_provider.dart';
+import 'package:swara/features/communication/screens/chat_room_screen.dart';
 import 'package:swara/features/explore/models/explore_item.dart';
 import 'package:swara/features/explore/models/public_owner_profile.dart';
 import 'package:swara/features/explore/providers/item_detail_provider.dart';
+import 'package:swara/features/listing/models/item_model.dart';
+import 'package:swara/features/listing/models/survey_schema.dart';
+import 'package:swara/features/transaction/models/offer_model.dart';
 
 /// Halaman Detail Barang — Task T08 (PIC: Guntur).
 ///
@@ -29,6 +37,58 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
   final PageController _pageController = PageController();
   int _currentPhotoIndex = 0;
   bool _hasLoadedArgs = false;
+  ExploreItem? _initialResolvedItem;
+  String? _targetItemId;
+
+  ExploreItem _fromItemModel(ItemModel model) {
+    return ExploreItem(
+      id: model.id,
+      ownerId: model.ownerId,
+      title: model.title,
+      description: model.description,
+      category: model.category,
+      transactionModes: model.transactionModes.isEmpty
+          ? const ['barter']
+          : model.transactionModes,
+      estimatedValue: model.estimatedValue,
+      weightKg: model.weightKg,
+      isBulky: model.isBulky,
+      logisticsType: model.logisticsType,
+      surveyAnswers: Map<String, dynamic>.from(model.surveyAnswers),
+      surveyScore: model.surveyScore,
+      minusNote: model.minusNote,
+      photoUrls: model.photoUrls,
+      cityLabel: model.cityLabel.isEmpty ? 'Singaraja, Buleleng' : model.cityLabel,
+      lat: model.lat,
+      lng: model.lng,
+      status: model.status,
+      createdAt: model.createdAt ?? DateTime.now(),
+    );
+  }
+
+  ExploreItem _fromOfferItemSummary(OfferItemSummary summary) {
+    return ExploreItem(
+      id: summary.id,
+      ownerId: summary.ownerId,
+      title: summary.title,
+      description: '',
+      category: summary.category,
+      transactionModes: summary.transactionModes.isEmpty
+          ? const ['barter']
+          : summary.transactionModes,
+      estimatedValue: summary.estimatedValue,
+      weightKg: summary.weightKg,
+      isBulky: summary.isBulky,
+      logisticsType: summary.logisticsType,
+      surveyAnswers: const <String, dynamic>{},
+      surveyScore: summary.surveyScore,
+      minusNote: '',
+      photoUrls: summary.photoUrls,
+      cityLabel: summary.cityLabel,
+      status: summary.status,
+      createdAt: DateTime.now(),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -42,9 +102,16 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     final routeArgs = ModalRoute.of(context)?.settings.arguments;
     if (itemArg == null && routeArgs is ExploreItem) {
       itemArg = routeArgs;
+    } else if (itemArg == null && routeArgs is ItemModel) {
+      itemArg = _fromItemModel(routeArgs);
+    } else if (itemArg == null && routeArgs is OfferItemSummary) {
+      itemArg = _fromOfferItemSummary(routeArgs);
     } else if (idArg == null && routeArgs is String) {
       idArg = routeArgs;
     }
+
+    _initialResolvedItem = itemArg;
+    _targetItemId = itemArg?.id ?? idArg;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -75,10 +142,21 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     }
   }
 
-  void _openChatRoom(ExploreItem item) {
-    if (AppRoutes.routes.containsKey(AppRoutes.chatRoom)) {
-      Navigator.of(context).pushNamed(AppRoutes.chatRoom, arguments: item);
-    } else {
+  String? _resolveCurrentUserId(BuildContext context) {
+    try {
+      final authId = context.read<AuthProvider>().currentUser?.id;
+      if (authId != null && authId.isNotEmpty) return authId;
+    } on ProviderNotFoundException {
+      // Abaikan jika ItemDetailScreen dipakai terisolasi tanpa AuthProvider.
+    }
+    if (SupabaseConfig.isConfigured) {
+      return Supabase.instance.client.auth.currentUser?.id;
+    }
+    return null;
+  }
+
+  Future<void> _openChatRoom(ExploreItem item) async {
+    if (!AppRoutes.routes.containsKey(AppRoutes.chatRoom)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -86,24 +164,85 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
           ),
         ),
       );
+      return;
+    }
+
+    CommunicationProvider? commProvider;
+    try {
+      commProvider = context.read<CommunicationProvider>();
+    } on ProviderNotFoundException {
+      commProvider = null;
+    }
+
+    final existingThread = await commProvider?.findThreadForItem(item.id);
+    if (!mounted) return;
+
+    if (existingThread != null) {
+      Navigator.of(context).pushNamed(
+        AppRoutes.chatRoom,
+        arguments: ChatRoomArgs(
+          offerId: existingThread.offerId,
+          thread: existingThread,
+        ),
+      );
+      return;
+    }
+
+    final shouldOffer = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: AppSpacing.cardRadius),
+        title: const Text('Mulai Chat Negosiasi'),
+        content: Text(
+          'Ruang chat SWARA terhubung dengan penawaran transaksi. '
+          'Belum ada penawaran aktif untuk "${item.title}". '
+          'Ajukan penawaran sekarang agar chat langsung terbuka?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Nanti'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Ajukan Penawaran'),
+          ),
+        ],
+      ),
+    );
+    if (shouldOffer == true && mounted) {
+      _openCreateOffer(item);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ItemDetailProvider>();
-    final item = provider.item;
-    final owner = provider.ownerProfile;
+    final hasTargetId = _targetItemId != null && _targetItemId!.isNotEmpty;
+    final isMatchedProviderItem =
+        provider.item != null &&
+        (!hasTargetId || provider.item!.id == _targetItemId);
+    final item = isMatchedProviderItem ? provider.item : _initialResolvedItem;
+    final owner = isMatchedProviderItem ? provider.ownerProfile : null;
+    final waitingInitialFetch =
+        hasTargetId &&
+        item == null &&
+        provider.errorMessage == null &&
+        !provider.isEmpty;
+    final showLoading =
+        (provider.isLoading && item == null) || waitingInitialFetch;
+    final showEmpty = !showLoading && provider.errorMessage == null && item == null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detail Barang')),
       body: SwaraStateView(
-        isLoading: provider.isLoading,
-        isEmpty: provider.isEmpty,
-        errorMessage: provider.errorMessage,
+        isLoading: showLoading,
+        isEmpty: showEmpty,
+        errorMessage: item == null ? provider.errorMessage : null,
         onRetry: () => provider.loadDetail(
-          initialItem: item ?? widget.initialItem,
-          itemId: item?.id ?? widget.itemId,
+          initialItem: item ?? _initialResolvedItem ?? widget.initialItem,
+          itemId: item?.id ?? _targetItemId ?? widget.itemId,
         ),
         emptyIcon: Icons.inventory_2_rounded,
         emptyTitle: 'Barang tidak ditemukan',
@@ -166,8 +305,16 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                   // Sticky Bottom Action Bar (1 CTA Utama + 1 Tombol Sekunder Chat)
                   _BottomActionBar(
                     item: item,
+                    isOwnItem:
+                        item.ownerId.isNotEmpty &&
+                        item.ownerId == _resolveCurrentUserId(context),
                     onChat: () => _openChatRoom(item),
                     onOffer: () => _openCreateOffer(item),
+                    onOpenTransactions: () {
+                      if (AppRoutes.routes.containsKey(AppRoutes.transactions)) {
+                        Navigator.of(context).pushNamed(AppRoutes.transactions);
+                      }
+                    },
                   ),
                 ],
               ),
@@ -223,15 +370,26 @@ class _PhotoGallery extends StatelessWidget {
                 },
               ),
 
-            // Status Reserved badge bila barang sedang terkunci
+            // Status badge bila barang sedang terkunci, terjual, atau dinonaktifkan
             if (item.status != 'available')
               Positioned(
                 top: AppSpacing.md,
                 left: AppSpacing.md,
                 child: SwaraBadge(
-                  label: item.status == 'reserved' ? 'Reserved' : item.status,
-                  icon: Icons.lock_rounded,
-                  tone: SwaraBadgeTone.warning,
+                  label: switch (item.status) {
+                    'reserved' => 'Reserved',
+                    'completed' => 'Terjual',
+                    'hidden' => 'Dinonaktifkan',
+                    _ => item.status,
+                  },
+                  icon: item.status == 'completed'
+                      ? Icons.check_circle_rounded
+                      : Icons.lock_rounded,
+                  tone: switch (item.status) {
+                    'completed' => SwaraBadgeTone.success,
+                    'hidden' => SwaraBadgeTone.error,
+                    _ => SwaraBadgeTone.warning,
+                  },
                 ),
               ),
 
@@ -396,6 +554,15 @@ class _ValidationSurveyCard extends StatelessWidget {
   final ExploreItem item;
 
   String _formatSurveyKey(String rawKey) {
+    final questions = SurveySchema.questionsFor(item.category);
+    for (final q in questions) {
+      if (q.id == rawKey) return q.question;
+    }
+    for (final cat in SurveySchema.supportedCategories) {
+      for (final q in SurveySchema.questionsFor(cat)) {
+        if (q.id == rawKey) return q.question;
+      }
+    }
     final words = rawKey
         .replaceAll('_', ' ')
         .trim()
@@ -670,13 +837,17 @@ class _PublicOwnerCard extends StatelessWidget {
 class _BottomActionBar extends StatelessWidget {
   const _BottomActionBar({
     required this.item,
+    required this.isOwnItem,
     required this.onChat,
     required this.onOffer,
+    required this.onOpenTransactions,
   });
 
   final ExploreItem item;
+  final bool isOwnItem;
   final VoidCallback onChat;
   final VoidCallback onOffer;
+  final VoidCallback onOpenTransactions;
 
   @override
   Widget build(BuildContext context) {
@@ -695,29 +866,55 @@ class _BottomActionBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: SwaraButton(
-                label: 'Chat',
-                icon: Icons.chat_bubble_rounded,
-                variant: SwaraButtonVariant.secondary,
-                onPressed: onChat,
+        child: isOwnItem
+            ? Row(
+                children: [
+                  const SwaraBadge(
+                    label: 'Barang Milikmu',
+                    icon: Icons.inventory_2_rounded,
+                    tone: SwaraBadgeTone.primary,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: SwaraButton(
+                      label: 'Lihat Penawaran Masuk',
+                      icon: Icons.receipt_long_rounded,
+                      variant: SwaraButtonVariant.secondary,
+                      onPressed: onOpenTransactions,
+                    ),
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: SwaraButton(
+                      label: 'Chat',
+                      icon: Icons.chat_bubble_rounded,
+                      variant: SwaraButtonVariant.secondary,
+                      onPressed: onChat,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    flex: 2,
+                    child: SwaraButton(
+                      label: switch (item.status) {
+                        'available' => 'Ajukan Penawaran',
+                        'completed' => 'Barang Sudah Terjual',
+                        'hidden' => 'Barang Tidak Tersedia',
+                        _ => 'Barang Reserved',
+                      },
+                      icon: isAvailable
+                          ? Icons.swap_horiz_rounded
+                          : (item.status == 'completed'
+                                ? Icons.check_circle_rounded
+                                : Icons.lock_rounded),
+                      onPressed: isAvailable ? onOffer : null,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              flex: 2,
-              child: SwaraButton(
-                label: isAvailable ? 'Ajukan Penawaran' : 'Barang Reserved',
-                icon: isAvailable
-                    ? Icons.swap_horiz_rounded
-                    : Icons.lock_rounded,
-                onPressed: isAvailable ? onOffer : null,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

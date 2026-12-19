@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
+import 'package:swara/features/communication/screens/chat_room_screen.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 
 /// Kartu penawaran transaksi untuk menampilkan detail barter/tukar tambah/beli,
@@ -179,19 +181,72 @@ class OfferApprovalCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (AppRoutes.routes.containsKey(AppRoutes.chatRoom)) ...[
+              const SizedBox(height: AppSpacing.sm),
+              SwaraButton(
+                label: 'Chat Negosiasi',
+                variant: SwaraButtonVariant.secondary,
+                icon: Icons.chat_bubble_outline_rounded,
+                onPressed: hasAnyProcessing
+                    ? null
+                    : () => Navigator.of(context).pushNamed(
+                          AppRoutes.chatRoom,
+                          arguments: ChatRoomArgs(offerId: offer.id),
+                        ),
+              ),
+            ],
           ] else if (offer.canOpenEscrowOrCod && onOpenEscrow != null) ...[
             const SizedBox(height: AppSpacing.lg),
+            Row(
+              children: [
+                if (AppRoutes.routes.containsKey(AppRoutes.chatRoom)) ...[
+                  Expanded(
+                    child: SwaraButton(
+                      label: 'Chat',
+                      variant: SwaraButtonVariant.secondary,
+                      icon: Icons.chat_bubble_outline_rounded,
+                      onPressed: hasAnyProcessing
+                          ? null
+                          : () => Navigator.of(context).pushNamed(
+                                AppRoutes.chatRoom,
+                                arguments: ChatRoomArgs(offerId: offer.id),
+                              ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                ],
+                Expanded(
+                  flex: 2,
+                  child: SwaraButton(
+                    label: isActiveProcess
+                        ? (offer.isCod
+                              ? 'Kelola COD'
+                              : 'Kelola Escrow')
+                        : 'Detail Transaksi',
+                    variant: isActiveProcess
+                        ? SwaraButtonVariant.primary
+                        : SwaraButtonVariant.secondary,
+                    icon: offer.isCod
+                        ? Icons.handshake_rounded
+                        : Icons.verified_user_rounded,
+                    onPressed: hasAnyProcessing ? null : onOpenEscrow,
+                  ),
+                ),
+              ],
+            ),
+          ] else if (offer.isPending &&
+              AppRoutes.routes.containsKey(AppRoutes.chatRoom)) ...[
+            const SizedBox(height: AppSpacing.lg),
             SwaraButton(
-              label: isActiveProcess
-                  ? (offer.isCod ? 'Kelola Serah Terima COD' : 'Kelola Escrow & Kirim')
-                  : 'Lihat Detail Transaksi',
-              variant: isActiveProcess
-                  ? SwaraButtonVariant.primary
-                  : SwaraButtonVariant.secondary,
-              icon: offer.isCod
-                  ? Icons.handshake_rounded
-                  : Icons.verified_user_rounded,
-              onPressed: hasAnyProcessing ? null : onOpenEscrow,
+              label: 'Chat dengan Pemilik',
+              variant: SwaraButtonVariant.secondary,
+              icon: Icons.chat_bubble_outline_rounded,
+              onPressed: hasAnyProcessing
+                  ? null
+                  : () => Navigator.of(context).pushNamed(
+                        AppRoutes.chatRoom,
+                        arguments: ChatRoomArgs(offerId: offer.id),
+                      ),
             ),
           ],
         ],
@@ -274,66 +329,109 @@ class _ItemSummaryRow extends StatelessWidget {
     final title = item?.title ?? 'Barang #$fallbackId';
     final isReserved = item?.isReserved ?? false;
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceMuted,
-        borderRadius: AppSpacing.inputRadius,
-        border: Border.all(color: AppColors.border, width: 1),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: AppSpacing.inputRadius,
-              border: Border.all(color: AppColors.border, width: 1),
+    final itemId = item?.id ?? fallbackId;
+    final canOpenDetail =
+        itemId.isNotEmpty && AppRoutes.routes.containsKey(AppRoutes.itemDetail);
+    final photoUrl = item?.photoUrl;
+
+    return InkWell(
+      onTap: canOpenDetail
+          ? () {
+              Navigator.of(context).pushNamed(
+                AppRoutes.itemDetail,
+                arguments: item ?? itemId,
+              );
+            }
+          : null,
+      borderRadius: AppSpacing.inputRadius,
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceMuted,
+          borderRadius: AppSpacing.inputRadius,
+          border: Border.all(color: AppColors.border, width: 1),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: AppSpacing.inputRadius,
+                border: Border.all(color: AppColors.border, width: 1),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: photoUrl != null && photoUrl.isNotEmpty
+                  ? Image.network(
+                      photoUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Icon(
+                        isReserved
+                            ? Icons.lock_rounded
+                            : Icons.inventory_2_rounded,
+                        size: 20,
+                        color: isReserved
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                      ),
+                    )
+                  : Icon(
+                      isReserved
+                          ? Icons.lock_rounded
+                          : Icons.inventory_2_rounded,
+                      size: 20,
+                      color: isReserved
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
+                    ),
             ),
-            child: Icon(
-              isReserved ? Icons.lock_rounded : Icons.inventory_2_rounded,
-              size: 20,
-              color: isReserved ? AppColors.primary : AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(roleLabel, style: textTheme.bodySmall),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  style: textTheme.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (item != null) ...[
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(roleLabel, style: textTheme.bodySmall),
                   const SizedBox(height: 2),
                   Text(
-                    CurrencyFormatter.formatEstimated(item!.estimatedValue),
-                    style: textTheme.titleSmall?.copyWith(
-                      color: AppColors.primary,
-                    ),
+                    title,
+                    style: textTheme.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  if (item != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      CurrencyFormatter.formatEstimated(item!.estimatedValue),
+                      style: textTheme.titleSmall?.copyWith(
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          if (item != null)
-            SwaraBadge(
-              label: item!.isReserved
-                  ? 'Reserved'
-                  : (item!.isAvailable ? 'Tersedia' : item!.status),
-              tone: item!.isReserved
-                  ? SwaraBadgeTone.primary
-                  : (item!.isAvailable
-                      ? SwaraBadgeTone.success
-                      : SwaraBadgeTone.neutral),
-            ),
-        ],
+            if (item != null)
+              SwaraBadge(
+                label: item!.isReserved
+                    ? 'Reserved'
+                    : (item!.isAvailable ? 'Tersedia' : item!.status),
+                tone: item!.isReserved
+                    ? SwaraBadgeTone.primary
+                    : (item!.isAvailable
+                        ? SwaraBadgeTone.success
+                        : SwaraBadgeTone.neutral),
+              ),
+            if (canOpenDetail) ...[
+              const SizedBox(width: AppSpacing.xs),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

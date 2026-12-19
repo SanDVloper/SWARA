@@ -68,6 +68,33 @@ void main() {
 
       provider.dispose();
     });
+
+    test('filter Riwayat Pembelian, hapus massal chat selesai, dan pulihkan chat terhapus', () async {
+      final provider = CommunicationProvider();
+      await provider.enablePreviewMode();
+
+      // Hanya preview-offer-1 (in_escrow, proposer=true) yang masuk riwayat pembelian
+      expect(provider.purchaseHistoryThreads.length, 1);
+      expect(provider.purchaseHistoryThreads.first.offerId, 'preview-offer-1');
+
+      // Selesaikan COD preview-offer-3 -> kini ada 1 chat selesai yang bisa dibersihkan massal
+      await provider.openChatRoom('preview-offer-3');
+      final confirmed = await provider.confirmCodCompleted('preview-offer-3');
+      expect(confirmed, isTrue);
+      expect(provider.finishedVisibleThreadsCount, 1);
+
+      final cleaned = await provider.deleteFinishedThreads();
+      expect(cleaned, 1);
+      expect(provider.deletedThreadsCount, 1);
+      expect(provider.threads.any((t) => t.offerId == 'preview-offer-3'), isFalse);
+
+      // Pulihkan chat terhapus -> muncul kembali
+      await provider.restoreAllDeletedThreads();
+      expect(provider.deletedThreadsCount, 0);
+      expect(provider.threads.any((t) => t.offerId == 'preview-offer-3'), isTrue);
+
+      provider.dispose();
+    });
   });
 
   testWidgets('Alur UI Tab Chat -> Mode Preview -> Room Chat & validasi kirim pesan', (
@@ -144,10 +171,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Uji ikon keranjang -> buka modal Riwayat Pembelian
+      // Hanya menampilkan transaksi disetujui/berjalan/selesai milik pembeli
+      // (bukan penawaran pending dan bukan penawaran masuk sebagai penjual).
       await tester.tap(find.byIcon(Icons.shopping_bag_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Riwayat Pembelian'), findsOneWidget);
       expect(find.text('Jaket Denim Vintage'), findsOneWidget);
+      expect(find.text('Keychron K2 Wireless'), findsNothing);
+      expect(find.text('Meja Belajar Kayu Lipat'), findsNothing);
 
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();

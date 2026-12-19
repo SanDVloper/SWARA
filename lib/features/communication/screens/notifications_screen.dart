@@ -118,7 +118,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       return;
     }
 
-    // 3. Notifikasi Offer / Reserved / Escrow / Dispute -> buka transaksi jika tersedia.
+    // 3. Notifikasi Escrow / Dispute dengan relatedId -> buka langsung EscrowScreen.
+    if ((item.type == NotificationType.escrow ||
+            item.type == NotificationType.dispute) &&
+        item.relatedId != null &&
+        item.relatedId!.isNotEmpty &&
+        AppRoutes.routes.containsKey(AppRoutes.escrowPayment)) {
+      await Navigator.pushNamed(
+        context,
+        AppRoutes.escrowPayment,
+        arguments: item.relatedId,
+      );
+      return;
+    }
+
+    // 4. Notifikasi Offer / Reserved lainnya -> buka daftar transaksi jika tersedia.
     if (AppRoutes.routes.containsKey(AppRoutes.transactions)) {
       await Navigator.pushNamed(
         context,

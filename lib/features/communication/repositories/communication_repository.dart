@@ -296,21 +296,72 @@ class CommunicationRepository {
         });
   }
 
-  /// Mengonfirmasi transaksi COD selesai pada tabel `public.offers`
-  /// (`status = 'completed'`) tanpa mengubah skema database tim.
+  /// Mengonfirmasi transaksi COD selesai pada tabel `public.offers` sekaligus
+  /// menyinkronkan status `public.items` ke `'completed'` (via RPC
+  /// `complete_offer_transaction` dengan fallback aman jika RPC belum dipasang).
   Future<void> confirmCodCompleted(String offerId) async {
     final userId = currentUserId;
     if (userId == null) {
       throw StateError('Pengguna belum login.');
     }
 
-    await _client
+    var completedViaRpc = false;
+    try {
+      await _client.rpc(
+        'complete_offer_transaction',
+        params: {'p_offer_id': offerId},
+      );
+      completedViaRpc = true;
+    } on PostgrestException catch (rpcError) {
+      final isMissingRpc =
+          rpcError.code == 'PGRST202' ||
+          rpcError.code == '42883' ||
+          rpcError.message.toLowerCase().contains('complete_offer_transaction');
+      if (!isMissingRpc) rethrow;
+    }
+
+    if (completedViaRpc) return;
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final updated = await _client
         .from('offers')
         .update({
           'status': 'completed',
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'auto_cancel_at': null,
+          'auto_complete_at': null,
+          'updated_at': nowIso,
         })
-        .eq('id', offerId);
+        .eq('id', offerId)
+        .eq('logistics_type', 'cod')
+        .inFilter('status', ['accepted', 'shipped'])
+        .select('id, target_item_id, offered_item_id')
+        .maybeSingle();
+
+    if (updated == null) {
+      throw StateError(
+        'Status COD tidak dapat diselesaikan karena status transaksi sudah berubah.',
+      );
+    }
+
+    // Best-effort sinkronisasi status barang ke `completed` ("Terjual").
+    final itemIds = <String>[
+      if (updated['target_item_id'] != null &&
+          updated['target_item_id'].toString().isNotEmpty)
+        updated['target_item_id'].toString(),
+      if (updated['offered_item_id'] != null &&
+          updated['offered_item_id'].toString().isNotEmpty)
+        updated['offered_item_id'].toString(),
+    ];
+    for (final itemId in itemIds) {
+      try {
+        await _client
+            .from('items')
+            .update({'status': 'completed', 'updated_at': nowIso})
+            .eq('id', itemId);
+      } catch (_) {
+        // Diabaikan jika RLS klien membatasi update item reserved sebelum RPC dipasang.
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -319,31 +370,66 @@ class CommunicationRepository {
 
   String _storageKey(String prefix, String userId) => '${prefix}_$userId';
 
+  SharedPreferences? _prefsCache;
+  bool _prefsProbeTimedOut = false;
+
   Future<SharedPreferences?> _getPrefsSafely() async {
+    if (_prefsCache != null) return _prefsCache;
+    if (!isAuthenticated && _prefsProbeTimedOut) return null;
     try {
-      return await SharedPreferences.getInstance().timeout(
-        const Duration(milliseconds: 300),
+      final prefs = await SharedPreferences.getInstance().timeout(
+        Duration(milliseconds: isAuthenticated ? 2000 : 250),
       );
+      _prefsCache = prefs;
+      return prefs;
     } catch (_) {
+      if (!isAuthenticated) {
+        _prefsProbeTimedOut = true;
+      }
       return null;
     }
   }
 
   /// Memuat daftar `offerId` yang diarsipkan dan yang disembunyikan (soft-delete)
-  /// secara lokal per user menggunakan `SharedPreferences` tanpa mengubah SQL.
-  Future<({Set<String> archivedIds, Set<String> deletedIds})>
+  /// beserta waktu hapus (`deletedTimestamps`) secara lokal per user menggunakan
+  /// `SharedPreferences` tanpa mengubah SQL. Mengembalikan `null` jika storage
+  /// belum siap agar state di memori tidak tertimpa kosong.
+  Future<
+    ({
+      Set<String> archivedIds,
+      Set<String> deletedIds,
+      Map<String, DateTime> deletedTimestamps,
+    })?
+  >
   loadLocalChatFlags(String userId) async {
     final prefs = await _getPrefsSafely();
-    if (prefs == null) {
-      return (archivedIds: <String>{}, deletedIds: <String>{});
-    }
+    if (prefs == null) return null;
     final archived =
         prefs.getStringList(_storageKey('swara_archived_chats', userId)) ??
         const [];
     final deleted =
         prefs.getStringList(_storageKey('swara_deleted_chats', userId)) ??
         const [];
-    return (archivedIds: archived.toSet(), deletedIds: deleted.toSet());
+    final rawTimestamps =
+        prefs.getStringList(
+          _storageKey('swara_deleted_chat_timestamps', userId),
+        ) ??
+        const [];
+    final timestamps = <String, DateTime>{};
+    for (final entry in rawTimestamps) {
+      final sep = entry.indexOf('|');
+      if (sep <= 0) continue;
+      final id = entry.substring(0, sep);
+      final ms = int.tryParse(entry.substring(sep + 1));
+      if (ms != null) {
+        timestamps[id] = DateTime.fromMillisecondsSinceEpoch(ms);
+      }
+    }
+    return (
+      archivedIds: archived.toSet(),
+      deletedIds: deleted.toSet(),
+      deletedTimestamps: timestamps,
+    );
   }
 
   /// Menyimpan daftar `offerId` yang diarsipkan ke penyimpanan lokal perangkat.
@@ -356,14 +442,29 @@ class CommunicationRepository {
     );
   }
 
-  /// Menyimpan daftar `offerId` yang dihapus/disembunyikan (soft-delete) secara lokal.
-  Future<void> saveDeletedChatIds(String userId, Set<String> ids) async {
+  /// Menyimpan daftar `offerId` yang dihapus/disembunyikan (soft-delete) beserta
+  /// timestamp penghapusan agar chat otomatis muncul lagi bila ada pesan baru.
+  Future<void> saveDeletedChatIds(
+    String userId,
+    Set<String> ids, {
+    Map<String, DateTime>? timestamps,
+  }) async {
     final prefs = await _getPrefsSafely();
     if (prefs == null) return;
     await prefs.setStringList(
       _storageKey('swara_deleted_chats', userId),
       ids.toList(),
     );
+    if (timestamps != null) {
+      final encoded = ids
+          .where(timestamps.containsKey)
+          .map((id) => '$id|${timestamps[id]!.millisecondsSinceEpoch}')
+          .toList();
+      await prefs.setStringList(
+        _storageKey('swara_deleted_chat_timestamps', userId),
+        encoded,
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------

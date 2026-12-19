@@ -110,19 +110,7 @@ class _HomeExploreScreenState extends State<HomeExploreScreen> {
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(
-                Icons.swap_horiz_rounded,
-                size: 18,
-                color: AppColors.surface,
-              ),
-            ),
+            const SwaraLogo(size: 30),
             const SizedBox(width: AppSpacing.sm),
             Text('SWARA', style: textTheme.titleLarge),
           ],

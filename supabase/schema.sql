@@ -445,6 +445,131 @@ begin
 end;
 $$;
 
+-- RPC 4: Penyelesaian Transaksi Escrow / COD secara Atomik (SECURITY DEFINER)
+-- Memastikan status `offers` dan `items` (target & barang tukar) sama-sama
+-- berubah ke `completed` ("Terjual") tanpa terblokir RLS `status <> 'reserved'`.
+create or replace function public.complete_offer_transaction(p_offer_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_offer public.offers%rowtype;
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'Pengguna belum login.';
+  end if;
+
+  select * into v_offer from public.offers where id = p_offer_id for update;
+  if not found then
+    raise exception 'Transaksi tidak ditemukan.';
+  end if;
+
+  if v_offer.proposer_id <> v_uid
+     and v_offer.target_owner_id <> v_uid
+     and not public.is_admin() then
+    raise exception 'Hanya peserta transaksi yang berhak menyelesaikan transaksi ini.';
+  end if;
+
+  if v_offer.logistics_type = 'cod' then
+    if v_offer.status not in ('accepted', 'shipped') then
+      raise exception 'Transaksi COD hanya dapat diselesaikan dari status Reserved/Disetujui.';
+    end if;
+  else
+    if v_offer.status <> 'shipped' then
+      raise exception 'Transaksi Escrow hanya dapat diselesaikan setelah barang dikirim.';
+    end if;
+    if v_offer.type = 'beli'
+       and v_offer.proposer_id <> v_uid
+       and not public.is_admin() then
+      raise exception 'Hanya pembeli yang dapat mengonfirmasi barang diterima untuk mencairkan Escrow.';
+    end if;
+  end if;
+
+  update public.offers
+  set status = 'completed',
+      auto_cancel_at = null,
+      auto_complete_at = null,
+      updated_at = now()
+  where id = v_offer.id;
+
+  update public.items
+  set status = 'completed',
+      updated_at = now()
+  where id = v_offer.target_item_id
+     or (v_offer.offered_item_id is not null and id = v_offer.offered_item_id);
+
+  return jsonb_build_object(
+    'offer_id', v_offer.id,
+    'status', 'completed',
+    'target_item_id', v_offer.target_item_id,
+    'offered_item_id', v_offer.offered_item_id
+  );
+end;
+$$;
+
+grant execute on function public.complete_offer_transaction(uuid) to authenticated;
+
+-- RPC 5: Pembatalan Transaksi Aktif secara Atomik (SECURITY DEFINER)
+-- Memastikan barang yang terkunci `reserved` kembali menjadi `available`
+-- tanpa terblokir RLS `items_update_own_or_admin` (`status <> 'reserved'`).
+create or replace function public.cancel_offer_transaction(p_offer_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_offer public.offers%rowtype;
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'Pengguna belum login.';
+  end if;
+
+  select * into v_offer from public.offers where id = p_offer_id for update;
+  if not found then
+    raise exception 'Transaksi tidak ditemukan.';
+  end if;
+
+  if v_offer.proposer_id <> v_uid
+     and v_offer.target_owner_id <> v_uid
+     and not public.is_admin() then
+    raise exception 'Hanya peserta transaksi yang berhak membatalkan transaksi ini.';
+  end if;
+
+  if not (
+    v_offer.status = 'accepted'
+    or (v_offer.logistics_type = 'ekspedisi' and v_offer.status = 'in_escrow')
+  ) then
+    raise exception 'Transaksi yang sudah dikirim atau selesai tidak dapat dibatalkan langsung.';
+  end if;
+
+  update public.offers
+  set status = 'auto_cancelled',
+      auto_cancel_at = null,
+      auto_complete_at = null,
+      updated_at = now()
+  where id = v_offer.id;
+
+  update public.items
+  set status = 'available',
+      updated_at = now()
+  where (id = v_offer.target_item_id
+         or (v_offer.offered_item_id is not null and id = v_offer.offered_item_id))
+    and status = 'reserved';
+
+  return jsonb_build_object(
+    'offer_id', v_offer.id,
+    'status', 'auto_cancelled'
+  );
+end;
+$$;
+
+grant execute on function public.cancel_offer_transaction(uuid) to authenticated;
+
 -- ============================================================================
 -- 6. ROW LEVEL SECURITY (RLS) SEMUA TABEL
 -- ============================================================================
@@ -468,13 +593,19 @@ drop policy if exists "profiles_update_own_or_admin" on public.profiles;
 create policy "profiles_update_own_or_admin" on public.profiles
   for update using (auth.uid() = id or public.is_admin());
 
--- ITEMS: Publik melihat barang aktif; pemilik & admin melihat miliknya/semua
+-- ITEMS: Publik melihat barang aktif; pemilik, peserta transaksi terkait & admin melihat miliknya/semua
 drop policy if exists "items_select_visible" on public.items;
 create policy "items_select_visible" on public.items
   for select using (
     status in ('available', 'reserved')
     or owner_id = auth.uid()
     or public.is_admin()
+    or exists (
+      select 1
+      from public.offers o
+      where (o.target_item_id = items.id or o.offered_item_id = items.id)
+        and (o.proposer_id = auth.uid() or o.target_owner_id = auth.uid())
+    )
   );
 
 drop policy if exists "items_insert_own" on public.items;
@@ -578,6 +709,13 @@ create policy "item_photos_public_read" on storage.objects
 drop policy if exists "item_photos_owner_insert" on storage.objects;
 create policy "item_photos_owner_insert" on storage.objects
   for insert with check (
+    bucket_id = 'item-photos'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+drop policy if exists "item_photos_owner_update" on storage.objects;
+create policy "item_photos_owner_update" on storage.objects
+  for update using (
     bucket_id = 'item-photos'
     and auth.uid()::text = (storage.foldername(name))[1]
   );

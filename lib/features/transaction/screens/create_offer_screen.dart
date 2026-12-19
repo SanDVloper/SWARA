@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/business_rules.dart';
@@ -7,6 +8,7 @@ import 'package:swara/core/utils/currency_formatter.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 import 'package:swara/features/transaction/providers/transaction_provider.dart';
+import 'package:swara/features/transaction/widgets/transaction_option_tile.dart';
 
 /// Layar pengajuan penawaran transaksi (`T12`: Beli, Barter, dan Tukar Tambah).
 ///
@@ -215,12 +217,35 @@ class _CreateOfferViewState extends State<_CreateOfferView> {
                           ? 'COD (Tanpa Escrow)'
                           : 'Ekspedisi + Escrow',
                     ),
+                    if (!offer.isCod &&
+                        offer.paymentMethod != null &&
+                        offer.paymentMethod!.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      _SummaryRow(
+                        label: 'Pembayaran',
+                        value: offer.paymentMethodLabel,
+                      ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
           actions: [
+            if (AppRoutes.routes.containsKey(AppRoutes.transactions))
+              SwaraButton(
+                label: 'Lihat Transaksi',
+                variant: SwaraButtonVariant.secondary,
+                onPressed: () {
+                  context.read<TransactionProvider>().selectTab(
+                    TransactionOfferTab.outgoing,
+                  );
+                  Navigator.of(dialogContext).pop();
+                  Navigator.of(context).pushReplacementNamed(
+                    AppRoutes.transactions,
+                  );
+                },
+              ),
             if (canPopScreen)
               SwaraButton(
                 label: 'Selesai',
@@ -409,6 +434,15 @@ class _CreateOfferViewState extends State<_CreateOfferView> {
                       const SizedBox(height: AppSpacing.lg),
                     ],
 
+                    if (provider.effectiveLogisticsType ==
+                        LogisticsType.ekspedisi) ...[
+                      _PaymentMethodSection(
+                        selectedMethod: provider.selectedCreatePaymentMethod,
+                        onSelectMethod: provider.selectCreatePaymentMethod,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+
                     _OfferSummaryCard(
                       modeTitle: _modeTitle(provider.selectedType),
                       effectiveValue: provider.effectiveTransactionValue,
@@ -416,6 +450,11 @@ class _CreateOfferViewState extends State<_CreateOfferView> {
                       offeredItem: provider.selectedOfferedItem,
                       cashTopup: provider.cashTopup,
                       selectedType: provider.selectedType,
+                      paymentMethod:
+                          provider.effectiveLogisticsType ==
+                              LogisticsType.ekspedisi
+                          ? provider.selectedCreatePaymentMethod
+                          : null,
                     ),
                     const SizedBox(height: AppSpacing.xl),
                   ],
@@ -460,14 +499,37 @@ class _TargetItemCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return SwaraCard(
+      onTap:
+          target.id.isNotEmpty &&
+              AppRoutes.routes.containsKey(AppRoutes.itemDetail)
+          ? () {
+              Navigator.of(context).pushNamed(
+                AppRoutes.itemDetail,
+                arguments: target,
+              );
+            }
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Barang Target',
-            style: textTheme.labelMedium?.copyWith(
-              color: AppColors.textSecondary,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Barang Target',
+                style: textTheme.labelMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              if (target.id.isNotEmpty &&
+                  AppRoutes.routes.containsKey(AppRoutes.itemDetail))
+                Text(
+                  'Lihat Detail',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: AppColors.primary,
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: AppSpacing.sm),
           Row(
@@ -868,6 +930,88 @@ class _CashAmountSection extends StatelessWidget {
   }
 }
 
+class _PaymentMethodSection extends StatelessWidget {
+  const _PaymentMethodSection({
+    required this.selectedMethod,
+    required this.onSelectMethod,
+  });
+
+  final String selectedMethod;
+  final ValueChanged<String> onSelectMethod;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return SwaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Metode Pembayaran Escrow',
+                  style: textTheme.titleMedium,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              const SwaraBadge(
+                label: 'QRIS Tersedia',
+                tone: SwaraBadgeTone.primary,
+                icon: Icons.qr_code_2_rounded,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Pilih kanal pembayaran yang ingin kamu gunakan setelah penawaran disetujui pemilik barang.',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: TransactionOptionTile(
+                  title: 'QRIS',
+                  subtitle: 'Instan',
+                  icon: Icons.qr_code_2_rounded,
+                  isSelected: selectedMethod == PaymentChannel.qris,
+                  isEnabled: true,
+                  onTap: () => onSelectMethod(PaymentChannel.qris),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: TransactionOptionTile(
+                  title: 'OVO',
+                  subtitle: 'E-Wallet',
+                  icon: Icons.account_balance_wallet_rounded,
+                  isSelected: selectedMethod == PaymentChannel.ovo,
+                  isEnabled: true,
+                  onTap: () => onSelectMethod(PaymentChannel.ovo),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: TransactionOptionTile(
+                  title: 'Transfer',
+                  subtitle: 'Bank VA',
+                  icon: Icons.account_balance_rounded,
+                  isSelected: selectedMethod == PaymentChannel.transfer,
+                  isEnabled: true,
+                  onTap: () => onSelectMethod(PaymentChannel.transfer),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _OfferSummaryCard extends StatelessWidget {
   const _OfferSummaryCard({
     required this.modeTitle,
@@ -876,6 +1020,7 @@ class _OfferSummaryCard extends StatelessWidget {
     required this.offeredItem,
     required this.cashTopup,
     required this.selectedType,
+    this.paymentMethod,
   });
 
   final String modeTitle;
@@ -884,6 +1029,7 @@ class _OfferSummaryCard extends StatelessWidget {
   final OfferItemSummary? offeredItem;
   final int cashTopup;
   final String selectedType;
+  final String? paymentMethod;
 
   @override
   Widget build(BuildContext context) {
@@ -921,6 +1067,13 @@ class _OfferSummaryCard extends StatelessWidget {
                 ? 'COD (Bypass Escrow)'
                 : 'Ekspedisi + Escrow',
           ),
+          if (paymentMethod != null && paymentMethod!.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _SummaryRow(
+              label: 'Metode Pembayaran',
+              value: PaymentChannel.label(paymentMethod!),
+            ),
+          ],
         ],
       ),
     );

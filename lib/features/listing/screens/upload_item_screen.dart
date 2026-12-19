@@ -79,6 +79,14 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
       _cityController.text = draft['city_label']?.toString() ?? '';
       _selectedCategory = draft['category']?.toString() ?? 'fashion';
       _isBulky = draft['is_bulky'] == true;
+      _lat = (draft['lat'] as num?)?.toDouble();
+      _lng = (draft['lng'] as num?)?.toDouble();
+      final savedModes = draft['transaction_modes'];
+      if (savedModes is List && savedModes.isNotEmpty) {
+        _selectedModes
+          ..clear()
+          ..addAll(savedModes.map((e) => e.toString()));
+      }
       _initSurveyAnswers();
       final savedAnswers = draft['survey_answers'] as Map<String, dynamic>?;
       if (savedAnswers != null) {
@@ -98,7 +106,10 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
       'minus_note': _minusController.text,
       'city_label': _cityController.text,
       'category': _selectedCategory,
+      'transaction_modes': _selectedModes.toList(),
       'is_bulky': _isBulky,
+      'lat': _lat,
+      'lng': _lng,
       'survey_answers': _surveyAnswers,
     });
     if (!mounted) return;
@@ -110,21 +121,79 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
   }
 
   Future<void> _pickPhoto(ImageSource source) async {
-    final picked = await _picker.pickImage(source: source, imageQuality: 80);
-    if (picked != null && mounted) {
-      setState(() => _photos.add(picked));
+    try {
+      final picked = await _picker.pickImage(source: source, imageQuality: 80);
+      if (picked != null && mounted) {
+        setState(() => _photos.add(picked));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              source == ImageSource.camera
+                  ? 'Gagal membuka kamera. Pastikan izin kamera aktif di Pengaturan.'
+                  : 'Gagal membuka galeri foto. Periksa izin penyimpanan.',
+            ),
+          ),
+        );
+      }
     }
+  }
+
+  int? _parseEstimatedValue(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return null;
+    return int.tryParse(digits);
+  }
+
+  double? _parseWeightKg(String raw) {
+    final normalized = raw.trim().replaceAll(',', '.');
+    return double.tryParse(normalized);
   }
 
   Future<void> _detectLocation() async {
     setState(() => _isGettingLocation = true);
     try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Layanan GPS belum aktif. Aktifkan lokasi HP lalu coba lagi.',
+              ),
+              action: SnackBarAction(
+                label: 'Pengaturan',
+                onPressed: Geolocator.openLocationSettings,
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Izin lokasi ditolak permanen. Aktifkan di Pengaturan Aplikasi.',
+              ),
+              action: SnackBarAction(
+                label: 'Buka Pengaturan',
+                onPressed: Geolocator.openAppSettings,
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (permission == LocationPermission.denied) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -135,19 +204,34 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
         return;
       }
 
-      final pos = await Geolocator.getCurrentPosition();
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _lat = pos.latitude;
         _lng = pos.longitude;
-        if (_cityController.text.trim().isEmpty) {
-          _cityController.text = 'Lokasi GPS Terdeteksi';
-        }
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _cityController.text.trim().isEmpty
+                ? 'Titik GPS berhasil dideteksi. Isi juga nama kota/kecamatan.'
+                : 'Titik GPS berhasil diperbarui.',
+          ),
+        ),
+      );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal mengambil koordinat GPS.')),
+          const SnackBar(
+            content: Text(
+              'Gagal mengambil koordinat GPS (waktu habis atau sinyal lemah).',
+            ),
+          ),
         );
       }
     } finally {
@@ -176,8 +260,8 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
       description: _descController.text,
       category: _selectedCategory,
       transactionModes: _selectedModes.toList(),
-      estimatedValue: int.tryParse(_valueController.text.trim()) ?? 0,
-      weightKg: double.tryParse(_weightController.text.trim()) ?? 1.0,
+      estimatedValue: _parseEstimatedValue(_valueController.text) ?? 0,
+      weightKg: _parseWeightKg(_weightController.text) ?? 1.0,
       isBulky: _isBulky,
       surveyAnswers: Map<String, bool>.from(_surveyAnswers),
       minusNote: _minusController.text,
@@ -216,7 +300,7 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final isSubmitting = context.watch<ListingProvider>().isSubmitting;
-    final weightVal = double.tryParse(_weightController.text.trim()) ?? 1.0;
+    final weightVal = _parseWeightKg(_weightController.text) ?? 1.0;
     final logistics = SurveySchema.determineLogistics(
       weightKg: weightVal,
       isBulky: _isBulky,
@@ -429,9 +513,12 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
                           keyboardType: TextInputType.number,
                           hintText: '150000',
                           validator: (v) {
-                            final parsed = int.tryParse(v?.trim() ?? '');
+                            final parsed = _parseEstimatedValue(v ?? '');
                             if (parsed == null || parsed <= 0) {
                               return 'Masukkan nominal valid';
+                            }
+                            if (parsed > 2000000000) {
+                              return 'Nominal terlalu besar';
                             }
                             return null;
                           },
@@ -447,9 +534,12 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
                           ),
                           onChanged: (_) => setState(() {}),
                           validator: (v) {
-                            final parsed = double.tryParse(v?.trim() ?? '');
+                            final parsed = _parseWeightKg(v ?? '');
                             if (parsed == null || parsed <= 0) {
                               return 'Berat tidak valid';
+                            }
+                            if (parsed > 9999.99) {
+                              return 'Berat maks. 9999 kg';
                             }
                             return null;
                           },
@@ -514,6 +604,7 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
                       Padding(
                         padding: const EdgeInsets.only(top: AppSpacing.lg),
                         child: IconButton.filledTonal(
+                          tooltip: 'Deteksi titik lokasi GPS',
                           onPressed:
                               _isGettingLocation ? null : _detectLocation,
                           icon: _isGettingLocation
@@ -536,6 +627,12 @@ class _UploadItemScreenState extends State<UploadItemScreen> {
                       style: textTheme.labelSmall?.copyWith(
                         color: AppColors.primary,
                       ),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Ketuk ikon GPS agar barang juga tampil pada Peta Explore.',
+                      style: textTheme.bodySmall,
                     ),
                   ],
                 ],

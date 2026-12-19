@@ -7,6 +7,7 @@ import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
+import 'package:swara/features/transaction/widgets/swara_qris_card.dart';
 
 /// Data hasil pengisian dialog komplain/sengketa.
 class DisputeFormPayload {
@@ -26,6 +27,7 @@ Future<bool> showEscrowPaymentConfirmDialog(
   BuildContext context, {
   required String paymentMethod,
   required int amount,
+  String? offerId,
 }) async {
   final textTheme = Theme.of(context).textTheme;
   final methodLabel = PaymentChannel.label(paymentMethod);
@@ -36,22 +38,32 @@ Future<bool> showEscrowPaymentConfirmDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: AppSpacing.cardRadius),
       title: Text('Konfirmasi Pembayaran Simulasi', style: textTheme.titleLarge),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Metode pembayaran: $methodLabel', style: textTheme.bodyMedium),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Nominal jaminan/pembayaran: ${CurrencyFormatter.formatRupiah(amount)}',
-            style: textTheme.titleMedium?.copyWith(color: AppColors.primary),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Dana ditahan di Escrow SWARA hingga transaksi selesai atau diputus Admin Escrow.',
-            style: textTheme.bodySmall,
-          ),
-        ],
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Metode pembayaran: $methodLabel', style: textTheme.bodyMedium),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Nominal jaminan/pembayaran: ${CurrencyFormatter.formatRupiah(amount)}',
+              style: textTheme.titleMedium?.copyWith(color: AppColors.primary),
+            ),
+            if (paymentMethod == PaymentChannel.qris) ...[
+              const SizedBox(height: AppSpacing.md),
+              SwaraQrisCard(
+                offerId: offerId ?? 'swara-escrow',
+                amount: amount,
+                compact: true,
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Dana ditahan di Escrow SWARA hingga transaksi selesai atau diputus Admin Escrow.',
+              style: textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(

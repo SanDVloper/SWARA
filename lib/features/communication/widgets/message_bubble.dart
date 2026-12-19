@@ -32,9 +32,16 @@ class MessageBubble extends StatelessWidget {
     }
 
     if (message.isOfferCard) {
+      final lower = message.content.toLowerCase();
+      final isStatusNotice =
+          lower.contains('dikonfirmasi selesai') ||
+          lower.contains('transaksi cod');
+      final senderLabel = isStatusNotice
+          ? 'Status Transaksi'
+          : (isMine ? 'Anda mengajukan penawaran' : partnerName);
       return _OfferCardMessage(
         content: message.content,
-        senderLabel: isMine ? 'Anda mengajukan penawaran' : partnerName,
+        senderLabel: senderLabel,
         timeLabel: _timeFormat.format(message.createdAt),
       );
     }

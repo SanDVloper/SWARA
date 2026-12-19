@@ -192,5 +192,96 @@ void main() {
       expect(find.text('Escrow & COD'), findsOneWidget);
       expect(find.text('Belum ada transaksi dipilih'), findsOneWidget);
     });
+
+    testWidgets('EscrowScreen menampilkan visual kode QRIS dan opsi OVO/Transfer', (tester) async {
+      const target = OfferItemSummary(
+        id: 'item-tas-1',
+        title: 'Tas Ransel Canvas',
+        estimatedValue: 300000,
+        status: 'reserved',
+        logisticsType: LogisticsType.ekspedisi,
+      );
+      const acceptedOffer = OfferModel(
+        id: 'offer-qris-1',
+        type: OfferType.beli,
+        proposerId: 'user-proposer',
+        targetOwnerId: 'user-owner',
+        targetItemId: 'item-tas-1',
+        cashTopup: 300000,
+        logisticsType: LogisticsType.ekspedisi,
+        status: OfferStatus.accepted,
+        paymentMethod: PaymentChannel.qris,
+        targetItem: target,
+      );
+
+      final provider = TransactionProvider(
+        repository: _FakeTransactionRepository(offers: [acceptedOffer]),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: EscrowScreen(offerId: 'offer-qris-1', provider: provider),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Scroll ke panel pembayaran untuk memastikan QRIS visual tampil
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pumpAndSettle();
+
+      expect(find.text('QRIS'), findsWidgets);
+      expect(find.byKey(const ValueKey('swara-qris-visual')), findsOneWidget);
+      expect(find.text('SWARA Escrow'), findsOneWidget);
+
+      // Pindah ke kanal Transfer VA
+      await tester.tap(find.text('Transfer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nomor Virtual Account'), findsOneWidget);
+    });
+
+    testWidgets('EscrowScreen membatasi tombol Tandai Dikirim pada mode Beli untuk pembeli', (tester) async {
+      const target = OfferItemSummary(
+        id: 'item-tas-2',
+        title: 'Tas Selempang Kulit',
+        estimatedValue: 250000,
+        status: 'reserved',
+        logisticsType: LogisticsType.ekspedisi,
+      );
+      const inEscrowBuyOffer = OfferModel(
+        id: 'offer-buy-escrow',
+        type: OfferType.beli,
+        proposerId: 'user-proposer', // currentUserId pada _FakeTransactionRepository = pembeli
+        targetOwnerId: 'user-owner',
+        targetItemId: 'item-tas-2',
+        cashTopup: 250000,
+        logisticsType: LogisticsType.ekspedisi,
+        status: OfferStatus.inEscrow,
+        proposerPaid: true,
+        targetItem: target,
+      );
+
+      final provider = TransactionProvider(
+        repository: _FakeTransactionRepository(offers: [inEscrowBuyOffer]),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: EscrowScreen(offerId: 'offer-buy-escrow', provider: provider),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+
+      // Pembeli tidak boleh menekan Tandai Barang Dikirim pada transaksi Beli
+      expect(find.text('Tandai Barang Dikirim'), findsNothing);
+      expect(
+        find.textContaining('Menunggu penjual mengirim barang'),
+        findsOneWidget,
+      );
+    });
   });
 }

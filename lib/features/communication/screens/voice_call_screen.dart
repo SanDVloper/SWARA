@@ -596,12 +596,22 @@ class _CallErrorFallbackCard extends StatelessWidget {
                 onPressed: onRetry,
               ),
             ],
-          ] else if (onRetry != null) ...[
-            SwaraButton(
-              label: 'Coba Lagi',
-              icon: Icons.refresh_rounded,
-              onPressed: onRetry,
-            ),
+          ] else ...[
+            if (onRetry != null)
+              SwaraButton(
+                label: 'Coba Lagi',
+                icon: Icons.refresh_rounded,
+                onPressed: onRetry,
+              ),
+            if (isMicPermissionError) ...[
+              if (onRetry != null) const SizedBox(height: AppSpacing.sm),
+              SwaraButton(
+                label: 'Buka Pengaturan Aplikasi',
+                icon: Icons.settings_rounded,
+                variant: SwaraButtonVariant.secondary,
+                onPressed: onOpenSettings,
+              ),
+            ],
           ],
         ],
       ),

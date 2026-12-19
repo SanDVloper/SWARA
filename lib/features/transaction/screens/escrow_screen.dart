@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
+import 'package:swara/features/communication/screens/chat_room_screen.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
 import 'package:swara/features/transaction/providers/transaction_provider.dart';
 import 'package:swara/features/transaction/widgets/escrow_dialogs.dart';
@@ -81,6 +83,19 @@ class _EscrowViewState extends State<_EscrowView> {
       appBar: AppBar(
         title: const Text('Escrow & COD'),
         actions: [
+          if (_hasOfferId &&
+              offer != null &&
+              AppRoutes.routes.containsKey(AppRoutes.chatRoom))
+            IconButton(
+              tooltip: 'Buka Chat Transaksi',
+              icon: const Icon(Icons.chat_bubble_outline_rounded),
+              onPressed: () {
+                Navigator.of(context).pushNamed(
+                  AppRoutes.chatRoom,
+                  arguments: ChatRoomArgs(offerId: offer.id),
+                );
+              },
+            ),
           if (_hasOfferId)
             IconButton(
               tooltip: 'Muat ulang transaksi',
@@ -173,6 +188,7 @@ class _EscrowViewState extends State<_EscrowView> {
                           const SizedBox(height: AppSpacing.lg),
                           EscrowActionsSection(
                             offer: offer,
+                            currentUserId: provider.currentUserId,
                             isProcessing: provider.isDetailSubmitting,
                             onMarkShipped: () => provider.markShipped(offer),
                             onConfirmCompleted: () =>
@@ -193,11 +209,7 @@ class _EscrowViewState extends State<_EscrowView> {
   }
 
   bool _shouldShowDeadlineCard(OfferModel offer) {
-    return offer.autoCancelAt != null ||
-        offer.autoCompleteAt != null ||
-        offer.isAccepted ||
-        offer.isInEscrow ||
-        offer.isShipped;
+    return offer.isAccepted || offer.isInEscrow || offer.isShipped;
   }
 
   Future<void> _handlePayEscrow(OfferModel offer) async {
@@ -206,6 +218,7 @@ class _EscrowViewState extends State<_EscrowView> {
       context,
       paymentMethod: provider.selectedPaymentMethod,
       amount: offer.depositForUser(provider.currentUserId),
+      offerId: offer.id,
     );
     if (!confirmed || !mounted) return;
     await provider.payEscrowDeposit(offer);

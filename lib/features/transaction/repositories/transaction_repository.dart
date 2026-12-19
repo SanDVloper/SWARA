@@ -297,39 +297,53 @@ class TransactionRepository {
       throw StateError('Setoran Escrow bagianmu sudah tercatat lunas.');
     }
 
-    final isProposer = userId == offer.proposerId;
-    final isTargetOwner = userId == offer.targetOwnerId;
+    // Ambil snapshot terbaru dari server agar tidak menimpa status bayar
+    // lawan bicara bila kedua pihak membuka halaman Escrow bersamaan.
+    final latestOffer = (await fetchOfferById(offer.id)) ?? offer;
+    if (!latestOffer.isAccepted) {
+      throw StateError(
+        'Status transaksi sudah berubah. Muat ulang halaman untuk melihat status terbaru.',
+      );
+    }
+    if (latestOffer.hasUserPaid(userId)) {
+      throw StateError('Setoran Escrow bagianmu sudah tercatat lunas.');
+    }
 
-    final proposerDep = offer.effectiveProposerDeposit;
-    final targetDep = offer.effectiveTargetDeposit;
+    final isProposer = userId == latestOffer.proposerId;
+    final isTargetOwner = userId == latestOffer.targetOwnerId;
+
+    final proposerDep = latestOffer.effectiveProposerDeposit;
+    final targetDep = latestOffer.effectiveTargetDeposit;
 
     final nextProposerPaid = isProposer
         ? true
-        : (proposerDep == 0 ? true : offer.proposerPaid);
+        : (proposerDep == 0 ? true : latestOffer.proposerPaid);
     final nextTargetPaid = isTargetOwner
         ? true
-        : (targetDep == 0 ? true : offer.targetPaid);
+        : (targetDep == 0 ? true : latestOffer.targetPaid);
 
     final bothPaid = nextProposerPaid && nextTargetPaid;
     final nextStatus = bothPaid ? OfferStatus.inEscrow : OfferStatus.accepted;
     final nowUtc = DateTime.now().toUtc();
 
+    final updatePayload = <String, dynamic>{
+      'proposer_deposit': proposerDep,
+      'target_deposit': targetDep,
+      if (isProposer || proposerDep == 0) 'proposer_paid': nextProposerPaid,
+      if (isTargetOwner || targetDep == 0) 'target_paid': nextTargetPaid,
+      'payment_method': paymentMethod,
+      'status': nextStatus,
+      'auto_cancel_at': nowUtc
+          .add(BusinessRules.autoCancelDuration)
+          .toIso8601String(),
+      'updated_at': nowUtc.toIso8601String(),
+    };
+
     try {
       final updated = await _client
           .from('offers')
-          .update({
-            'proposer_deposit': proposerDep,
-            'target_deposit': targetDep,
-            'proposer_paid': nextProposerPaid,
-            'target_paid': nextTargetPaid,
-            'payment_method': paymentMethod,
-            'status': nextStatus,
-            'auto_cancel_at': nowUtc
-                .add(BusinessRules.autoCancelDuration)
-                .toIso8601String(),
-            'updated_at': nowUtc.toIso8601String(),
-          })
-          .eq('id', offer.id)
+          .update(updatePayload)
+          .eq('id', latestOffer.id)
           .eq('status', OfferStatus.accepted)
           .select('id')
           .maybeSingle();
@@ -376,6 +390,11 @@ class TransactionRepository {
     final userId = _requireParticipant(offer, 'memperbarui status pengiriman');
     if (offer.isCod) {
       throw StateError('Transaksi COD tidak menggunakan alur kirim ekspedisi.');
+    }
+    if (offer.type == OfferType.beli && offer.targetOwnerId != userId) {
+      throw StateError(
+        'Hanya pemilik/penjual barang yang dapat menandai barang dikirim.',
+      );
     }
     if (!offer.isInEscrow) {
       throw StateError(
@@ -432,6 +451,13 @@ class TransactionRepository {
   /// Menyelesaikan transaksi (`completed`) dari `shipped` (Escrow) atau `accepted` (COD).
   Future<OfferModel> confirmTransactionCompleted(OfferModel offer) async {
     final userId = _requireParticipant(offer, 'menyelesaikan transaksi');
+    if (offer.type == OfferType.beli &&
+        offer.isEscrow &&
+        offer.proposerId != userId) {
+      throw StateError(
+        'Hanya pembeli yang dapat mengonfirmasi barang diterima untuk mencairkan Escrow.',
+      );
+    }
     final canCompleteCod = offer.isCod && offer.isAccepted;
     final canCompleteEscrow = offer.isEscrow && offer.isShipped;
 
@@ -446,26 +472,43 @@ class TransactionRepository {
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
     try {
-      final updated = await _client
-          .from('offers')
-          .update({
-            'status': OfferStatus.completed,
-            'auto_cancel_at': null,
-            'auto_complete_at': null,
-            'updated_at': nowIso,
-          })
-          .eq('id', offer.id)
-          .eq('status', offer.status)
-          .select('id')
-          .maybeSingle();
-
-      if (updated == null) {
-        throw Exception(
-          'Transaksi gagal diselesaikan karena status sudah berubah atau izin RLS ditolak.',
+      var completedViaRpc = false;
+      try {
+        await _client.rpc(
+          'complete_offer_transaction',
+          params: {'p_offer_id': offer.id},
         );
+        completedViaRpc = true;
+      } on PostgrestException catch (rpcError) {
+        final isMissingRpc =
+            rpcError.code == 'PGRST202' ||
+            rpcError.code == '42883' ||
+            rpcError.message.toLowerCase().contains('complete_offer_transaction');
+        if (!isMissingRpc) rethrow;
       }
 
-      await _bestEffortUpdateItemsStatus(offer, 'completed');
+      if (!completedViaRpc) {
+        final updated = await _client
+            .from('offers')
+            .update({
+              'status': OfferStatus.completed,
+              'auto_cancel_at': null,
+              'auto_complete_at': null,
+              'updated_at': nowIso,
+            })
+            .eq('id', offer.id)
+            .eq('status', offer.status)
+            .select('id')
+            .maybeSingle();
+
+        if (updated == null) {
+          throw Exception(
+            'Transaksi gagal diselesaikan karena status sudah berubah atau izin RLS ditolak.',
+          );
+        }
+
+        await _bestEffortUpdateItemsStatus(offer, 'completed');
+      }
 
       await _sendNotification(
         userId: _counterpartyId(offer, userId),
@@ -505,26 +548,43 @@ class TransactionRepository {
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
     try {
-      final updated = await _client
-          .from('offers')
-          .update({
-            'status': OfferStatus.autoCancelled,
-            'auto_cancel_at': null,
-            'auto_complete_at': null,
-            'updated_at': nowIso,
-          })
-          .eq('id', offer.id)
-          .eq('status', offer.status)
-          .select('id')
-          .maybeSingle();
-
-      if (updated == null) {
-        throw Exception(
-          'Pembatalan gagal karena status transaksi sudah berubah atau izin RLS ditolak.',
+      var cancelledViaRpc = false;
+      try {
+        await _client.rpc(
+          'cancel_offer_transaction',
+          params: {'p_offer_id': offer.id},
         );
+        cancelledViaRpc = true;
+      } on PostgrestException catch (rpcError) {
+        final isMissingRpc =
+            rpcError.code == 'PGRST202' ||
+            rpcError.code == '42883' ||
+            rpcError.message.toLowerCase().contains('cancel_offer_transaction');
+        if (!isMissingRpc) rethrow;
       }
 
-      await _bestEffortUpdateItemsStatus(offer, 'available');
+      if (!cancelledViaRpc) {
+        final updated = await _client
+            .from('offers')
+            .update({
+              'status': OfferStatus.autoCancelled,
+              'auto_cancel_at': null,
+              'auto_complete_at': null,
+              'updated_at': nowIso,
+            })
+            .eq('id', offer.id)
+            .eq('status', offer.status)
+            .select('id')
+            .maybeSingle();
+
+        if (updated == null) {
+          throw Exception(
+            'Pembatalan gagal karena status transaksi sudah berubah atau izin RLS ditolak.',
+          );
+        }
+
+        await _bestEffortUpdateItemsStatus(offer, 'available');
+      }
 
       await _sendNotification(
         userId: _counterpartyId(offer, userId),
@@ -581,7 +641,7 @@ class TransactionRepository {
               evidenceBytes,
               fileOptions: FileOptions(
                 contentType: _mimeTypeForExtension(ext),
-                upsert: true,
+                upsert: false,
               ),
             );
         evidenceUrl = _client.storage
@@ -868,8 +928,8 @@ class TransactionRepository {
       final rows = await _client
           .from('profiles')
           .select(
-            'id, full_name, city_label, is_under_17, kyc_status, '
-            'kyc_doc_type, kyc_doc_url, created_at',
+            'id, full_name, city_label, birth_date, phone, full_address, '
+            'is_under_17, kyc_status, kyc_doc_type, kyc_doc_url, created_at',
           )
           .inFilter('kyc_status', [
             KycStatus.pending,
@@ -1324,12 +1384,17 @@ class TransactionRepository {
     required String type,
     OfferItemSummary? offeredItem,
     int cashTopup = 0,
+    String? paymentMethod,
   }) async {
     final proposerId = getCurrentUserId();
+    final combinedOfferedValue = offeredItem == null
+        ? 0
+        : offeredItem.estimatedValue +
+              (type == OfferType.tukarTambah ? cashTopup : 0);
     final valueGapPercent = offeredItem == null
         ? 0.0
         : BusinessRules.calculateValueGapPercent(
-            offeredValue: offeredItem.estimatedValue,
+            offeredValue: combinedOfferedValue,
             targetValue: targetItem.estimatedValue,
           );
 
@@ -1360,6 +1425,12 @@ class TransactionRepository {
       valueGapPercent: valueGapPercent,
       logisticsType: logisticsType,
       status: OfferStatus.pending,
+      paymentMethod:
+          logisticsType == LogisticsType.ekspedisi &&
+              paymentMethod != null &&
+              PaymentChannel.all.contains(paymentMethod)
+          ? paymentMethod
+          : null,
       targetItem: targetItem,
       offeredItem: offeredItem,
     );
@@ -1380,9 +1451,20 @@ class TransactionRepository {
         .select()
         .single();
 
-    return OfferModel.fromJson(
+    final createdOffer = OfferModel.fromJson(
       Map<String, dynamic>.from(inserted),
     ).copyWith(targetItem: targetItem, offeredItem: offeredItem);
+
+    await _sendNotification(
+      userId: targetItem.ownerId,
+      title: 'Penawaran Baru Masuk',
+      body:
+          'Ada penawaran ${createdOffer.typeLabel} baru untuk "${targetItem.title}". Buka tab Transaksi untuk meninjau.',
+      type: 'offer',
+      relatedId: createdOffer.id,
+    );
+
+    return createdOffer;
   }
 
   /// Daftar penawaran dummy yang dibuat selama mode fallback T12.

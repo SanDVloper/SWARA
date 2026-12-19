@@ -193,6 +193,7 @@ class EscrowActionsSection extends StatelessWidget {
   const EscrowActionsSection({
     super.key,
     required this.offer,
+    required this.currentUserId,
     required this.isProcessing,
     required this.onMarkShipped,
     required this.onConfirmCompleted,
@@ -201,6 +202,7 @@ class EscrowActionsSection extends StatelessWidget {
   });
 
   final OfferModel offer;
+  final String? currentUserId;
   final bool isProcessing;
   final VoidCallback onMarkShipped;
   final VoidCallback onConfirmCompleted;
@@ -209,10 +211,26 @@ class EscrowActionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canMarkShipped = offer.isEscrow && offer.isInEscrow;
+    final textTheme = Theme.of(context).textTheme;
+    final isProposer =
+        currentUserId != null && offer.proposerId == currentUserId;
+    final isTargetOwner =
+        currentUserId != null && offer.targetOwnerId == currentUserId;
+    final isBeli = offer.type == OfferType.beli;
+
+    // Pada mode Beli, hanya penjual (targetOwner) yang menandai dikirim,
+    // dan hanya pembeli (proposer) yang mengonfirmasi barang diterima.
+    final canMarkShipped =
+        offer.isEscrow && offer.isInEscrow && (!isBeli || isTargetOwner);
+    final waitingSellerShip =
+        offer.isEscrow && offer.isInEscrow && isBeli && isProposer;
+
     final canConfirmCompleted =
         (offer.isCod && offer.isAccepted) ||
-        (offer.isEscrow && offer.isShipped);
+        (offer.isEscrow && offer.isShipped && (!isBeli || isProposer));
+    final waitingBuyerConfirm =
+        offer.isEscrow && offer.isShipped && isBeli && isTargetOwner;
+
     final canDispute =
         offer.isInEscrow ||
         offer.isShipped ||
@@ -221,7 +239,9 @@ class EscrowActionsSection extends StatelessWidget {
         offer.isAccepted || (offer.isEscrow && offer.isInEscrow);
 
     if (!canMarkShipped &&
+        !waitingSellerShip &&
         !canConfirmCompleted &&
+        !waitingBuyerConfirm &&
         !canDispute &&
         !canCancel) {
       return const SizedBox.shrink();
@@ -230,6 +250,31 @@ class EscrowActionsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (waitingSellerShip) ...[
+          SwaraCard(
+            backgroundColor: AppColors.primarySoft,
+            borderColor: AppColors.primaryBorder,
+            child: Text(
+              'Dana Escrow sudah aman. Menunggu penjual mengirim barang dan memperbarui status pengiriman.',
+              style: textTheme.bodySmall?.copyWith(
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ] else if (waitingBuyerConfirm) ...[
+          SwaraCard(
+            backgroundColor: AppColors.primarySoft,
+            borderColor: AppColors.primaryBorder,
+            child: Text(
+              'Barang sedang dalam pengiriman. Menunggu pembeli mengonfirmasi penerimaan agar dana Escrow dilepaskan.',
+              style: textTheme.bodySmall?.copyWith(
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         if (canMarkShipped) ...[
           SwaraButton(
             label: 'Tandai Barang Dikirim',

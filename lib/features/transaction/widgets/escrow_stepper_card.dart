@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
@@ -61,16 +62,53 @@ class EscrowStepperCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Text(
-            offer.targetItem?.title ?? 'Barang Target',
-            style: textTheme.titleLarge,
+          InkWell(
+            onTap:
+                offer.targetItemId.isNotEmpty &&
+                    AppRoutes.routes.containsKey(AppRoutes.itemDetail)
+                ? () {
+                    Navigator.of(context).pushNamed(
+                      AppRoutes.itemDetail,
+                      arguments: offer.targetItem ?? offer.targetItemId,
+                    );
+                  }
+                : null,
+            borderRadius: AppSpacing.inputRadius,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    offer.targetItem?.title ?? 'Barang Target',
+                    style: textTheme.titleLarge,
+                  ),
+                ),
+                if (offer.targetItemId.isNotEmpty &&
+                    AppRoutes.routes.containsKey(AppRoutes.itemDetail))
+                  const Icon(
+                    Icons.open_in_new_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary,
+                  ),
+              ],
+            ),
           ),
           if (offer.offeredItem != null) ...[
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Ditukar dengan: ${offer.offeredItem!.title}',
-              style: textTheme.bodyMedium?.copyWith(
-                color: AppColors.textSecondary,
+            InkWell(
+              onTap: AppRoutes.routes.containsKey(AppRoutes.itemDetail)
+                  ? () {
+                      Navigator.of(context).pushNamed(
+                        AppRoutes.itemDetail,
+                        arguments: offer.offeredItem,
+                      );
+                    }
+                  : null,
+              borderRadius: AppSpacing.inputRadius,
+              child: Text(
+                'Ditukar dengan: ${offer.offeredItem!.title}',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: AppColors.primary,
+                ),
               ),
             ),
           ],

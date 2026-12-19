@@ -61,12 +61,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _hasInitializedRoom = true;
       final resolvedArgs = _resolveArgs(context);
       if (resolvedArgs != null && resolvedArgs.offerId.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted) return;
-          _provider?.openChatRoom(
+          await _provider?.openChatRoom(
             resolvedArgs.offerId,
             thread: resolvedArgs.thread,
           );
+          if (!mounted) return;
           _notificationProvider?.markRelatedOfferAsRead(resolvedArgs.offerId);
 
           // Sinkronkan call_log Mode Preview agar langsung muncul di ruang chat.

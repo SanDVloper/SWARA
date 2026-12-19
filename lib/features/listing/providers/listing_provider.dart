@@ -130,13 +130,15 @@ class ListingProvider extends ChangeNotifier {
     }
   }
 
-  /// Memperbarui barang (hanya jika status bukan `reserved`).
+  /// Memperbarui barang (hanya jika status `available`).
   Future<bool> updateMyItem(
     ItemModel item,
     Map<String, dynamic> updates,
   ) async {
-    if (item.status == 'reserved') {
-      _errorMessage = 'Barang berstatus reserved tidak dapat diubah.';
+    if (item.status != 'available') {
+      _errorMessage = item.status == 'completed'
+          ? 'Barang yang sudah terjual tidak dapat diubah.'
+          : 'Barang berstatus ${item.status} tidak dapat diubah.';
       notifyListeners();
       return false;
     }
@@ -158,10 +160,12 @@ class ListingProvider extends ChangeNotifier {
     }
   }
 
-  /// Menghapus barang (hanya jika status bukan `reserved`).
+  /// Menghapus barang (hanya jika status `available`).
   Future<bool> deleteMyItem(ItemModel item) async {
-    if (item.status == 'reserved') {
-      _errorMessage = 'Barang berstatus reserved tidak dapat dihapus.';
+    if (item.status != 'available') {
+      _errorMessage = item.status == 'completed'
+          ? 'Barang yang sudah terjual tidak dapat dihapus.'
+          : 'Barang berstatus ${item.status} tidak dapat dihapus.';
       notifyListeners();
       return false;
     }
@@ -181,5 +185,14 @@ class ListingProvider extends ChangeNotifier {
       _isSubmitting = false;
       notifyListeners();
     }
+  }
+
+  /// Membersihkan daftar etalase saat pengguna logout agar tidak bocor ke akun lain.
+  void resetSessionState() {
+    _myItems = [];
+    _isLoading = false;
+    _isSubmitting = false;
+    _errorMessage = null;
+    notifyListeners();
   }
 }

@@ -19,15 +19,42 @@ class AdminDisputeDecisionPayload {
 Future<AdminDisputeDecisionPayload?> showAdminDisputeDecisionDialog(
   BuildContext context, {
   required String initialResolution,
-}) async {
-  final formKey = GlobalKey<FormState>();
-  final noteController = TextEditingController();
-  final isRefund = initialResolution == DisputeStatus.resolvedRefund;
-  final textTheme = Theme.of(context).textTheme;
-
-  final confirmed = await showDialog<bool>(
+}) {
+  return showDialog<AdminDisputeDecisionPayload>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (_) => _AdminDisputeDecisionDialog(
+      initialResolution: initialResolution,
+    ),
+  );
+}
+
+class _AdminDisputeDecisionDialog extends StatefulWidget {
+  const _AdminDisputeDecisionDialog({required this.initialResolution});
+
+  final String initialResolution;
+
+  @override
+  State<_AdminDisputeDecisionDialog> createState() =>
+      _AdminDisputeDecisionDialogState();
+}
+
+class _AdminDisputeDecisionDialogState
+    extends State<_AdminDisputeDecisionDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isRefund = widget.initialResolution == DisputeStatus.resolvedRefund;
+    final textTheme = Theme.of(context).textTheme;
+
+    return AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: AppSpacing.cardRadius),
       title: Text(
@@ -35,7 +62,7 @@ Future<AdminDisputeDecisionPayload?> showAdminDisputeDecisionDialog(
         style: textTheme.titleLarge,
       ),
       content: Form(
-        key: formKey,
+        key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,7 +76,7 @@ Future<AdminDisputeDecisionPayload?> showAdminDisputeDecisionDialog(
             const SizedBox(height: AppSpacing.md),
             SwaraTextField(
               label: 'Catatan Putusan Admin',
-              controller: noteController,
+              controller: _noteController,
               hintText: isRefund
                   ? 'Contoh: Bukti foto menunjukkan kondisi tidak sesuai survey'
                   : 'Contoh: Kondisi barang sesuai deskripsi dan survey',
@@ -71,7 +98,7 @@ Future<AdminDisputeDecisionPayload?> showAdminDisputeDecisionDialog(
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Batal'),
         ),
         FilledButton(
@@ -82,24 +109,20 @@ Future<AdminDisputeDecisionPayload?> showAdminDisputeDecisionDialog(
                 )
               : null,
           onPressed: () {
-            if (formKey.currentState?.validate() ?? false) {
-              Navigator.of(dialogContext).pop(true);
+            if (_formKey.currentState?.validate() ?? false) {
+              Navigator.of(context).pop(
+                AdminDisputeDecisionPayload(
+                  resolution: widget.initialResolution,
+                  adminNote: _noteController.text.trim(),
+                ),
+              );
             }
           },
           child: Text(isRefund ? 'Ya, Putuskan Refund' : 'Ya, Cairkan Escrow'),
         ),
       ],
-    ),
-  );
-
-  final note = noteController.text.trim();
-  noteController.dispose();
-
-  if (confirmed != true) return null;
-  return AdminDisputeDecisionPayload(
-    resolution: initialResolution,
-    adminNote: note,
-  );
+    );
+  }
 }
 
 /// Dialog konfirmasi sederhana untuk persetujuan KYC atau pemulihan listing.
@@ -140,29 +163,65 @@ Future<String?> showAdminReasonDialog(
   required String fieldLabel,
   required String hintText,
   required String submitLabel,
-}) async {
-  final formKey = GlobalKey<FormState>();
-  final reasonController = TextEditingController();
-  final textTheme = Theme.of(context).textTheme;
-
-  final submitted = await showDialog<bool>(
+}) {
+  return showDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (_) => _AdminReasonDialog(
+      title: title,
+      fieldLabel: fieldLabel,
+      hintText: hintText,
+      submitLabel: submitLabel,
+    ),
+  );
+}
+
+class _AdminReasonDialog extends StatefulWidget {
+  const _AdminReasonDialog({
+    required this.title,
+    required this.fieldLabel,
+    required this.hintText,
+    required this.submitLabel,
+  });
+
+  final String title;
+  final String fieldLabel;
+  final String hintText;
+  final String submitLabel;
+
+  @override
+  State<_AdminReasonDialog> createState() => _AdminReasonDialogState();
+}
+
+class _AdminReasonDialogState extends State<_AdminReasonDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _reasonController = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: AppSpacing.cardRadius),
-      title: Text(title, style: textTheme.titleLarge),
+      title: Text(widget.title, style: textTheme.titleLarge),
       content: Form(
-        key: formKey,
+        key: _formKey,
         child: SwaraTextField(
-          label: fieldLabel,
-          controller: reasonController,
-          hintText: hintText,
+          label: widget.fieldLabel,
+          controller: _reasonController,
+          hintText: widget.hintText,
           maxLines: 3,
           prefixIcon: Icons.edit_note_rounded,
           validator: (value) {
             final text = value?.trim() ?? '';
             if (text.isEmpty) {
-              return '$fieldLabel wajib diisi.';
+              return '${widget.fieldLabel} wajib diisi.';
             }
             if (text.length < 5) {
               return 'Tuliskan alasan minimal 5 karakter.';
@@ -173,7 +232,7 @@ Future<String?> showAdminReasonDialog(
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Batal'),
         ),
         FilledButton(
@@ -182,18 +241,13 @@ Future<String?> showAdminReasonDialog(
             foregroundColor: AppColors.surface,
           ),
           onPressed: () {
-            if (formKey.currentState?.validate() ?? false) {
-              Navigator.of(dialogContext).pop(true);
+            if (_formKey.currentState?.validate() ?? false) {
+              Navigator.of(context).pop(_reasonController.text.trim());
             }
           },
-          child: Text(submitLabel),
+          child: Text(widget.submitLabel),
         ),
       ],
-    ),
-  );
-
-  final reason = reasonController.text.trim();
-  reasonController.dispose();
-  if (submitted != true) return null;
-  return reason;
+    );
+  }
 }

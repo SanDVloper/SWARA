@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/business_rules.dart';
@@ -82,49 +83,67 @@ class _OfferContextCardState extends State<OfferContextCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header ringkas + tombol lipat/buka agar ruang chat tetap lega
-          InkWell(
-            onTap: () => setState(() => _isExpanded = !_isExpanded),
-            borderRadius: AppSpacing.inputRadius,
-            child: Row(
-              children: [
-                _ItemThumbnail(photoUrl: thread.targetItemPhotoUrl),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
+            children: [
+              GestureDetector(
+                onTap:
+                    thread.targetItemId.isNotEmpty &&
+                        AppRoutes.routes.containsKey(AppRoutes.itemDetail)
+                    ? () {
+                        Navigator.of(context).pushNamed(
+                          AppRoutes.itemDetail,
+                          arguments: thread.targetItemId,
+                        );
+                      }
+                    : null,
+                child: _ItemThumbnail(photoUrl: thread.targetItemPhotoUrl),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => _isExpanded = !_isExpanded),
+                  borderRadius: AppSpacing.inputRadius,
+                  child: Row(
                     children: [
-                      Text(
-                        thread.targetItemTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        thread.offerType == 'beli'
-                            ? CurrencyFormatter.formatRupiah(
-                                thread.targetItemValue,
-                              )
-                            : CurrencyFormatter.formatEstimated(
-                                thread.targetItemValue,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              thread.targetItemTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              thread.offerType == 'beli'
+                                  ? CurrencyFormatter.formatRupiah(
+                                      thread.targetItemValue,
+                                    )
+                                  : CurrencyFormatter.formatEstimated(
+                                      thread.targetItemValue,
+                                    ),
+                              style: textTheme.titleSmall?.copyWith(
+                                color: AppColors.primary,
                               ),
-                        style: textTheme.titleSmall?.copyWith(
-                          color: AppColors.primary,
+                            ),
+                          ],
                         ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Icon(
+                        _isExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: AppColors.textSecondary,
+                        size: 22,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Icon(
-                  _isExpanded
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  color: AppColors.textSecondary,
-                  size: 22,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
 
           // Detail konteks penawaran (animasi ringan 220ms)
@@ -263,6 +282,86 @@ class _OfferContextCardState extends State<OfferContextCard> {
                     ),
                   ),
                 ],
+                // Pintasan cepat ke Detail Barang & Persetujuan/Escrow
+                if (_hasQuickActions(thread)) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      if (thread.targetItemId.isNotEmpty &&
+                          AppRoutes.routes.containsKey(AppRoutes.itemDetail))
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pushNamed(
+                              AppRoutes.itemDetail,
+                              arguments: thread.targetItemId,
+                            );
+                          },
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.xs,
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.inventory_2_outlined,
+                            size: 15,
+                          ),
+                          label: const Text('Detail Barang'),
+                        ),
+                      if (thread.offerStatus == 'pending' &&
+                          AppRoutes.routes.containsKey(AppRoutes.transactions))
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            Navigator.of(
+                              context,
+                            ).pushNamed(AppRoutes.transactions);
+                          },
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.xs,
+                            ),
+                          ),
+                          icon: const Icon(Icons.fact_check_rounded, size: 15),
+                          label: const Text('Persetujuan Transaksi'),
+                        )
+                      else if (_canOpenEscrow(thread) &&
+                          AppRoutes.routes.containsKey(AppRoutes.escrowPayment))
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            Navigator.of(context).pushNamed(
+                              AppRoutes.escrowPayment,
+                              arguments: thread.offerId,
+                            );
+                          },
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.xs,
+                            ),
+                          ),
+                          icon: Icon(
+                            thread.isEscrow
+                                ? Icons.qr_code_2_rounded
+                                : Icons.handshake_rounded,
+                            size: 15,
+                          ),
+                          label: Text(
+                            thread.isEscrow && thread.offerStatus == 'accepted'
+                                ? 'Bayar / Escrow'
+                                : (thread.isEscrow
+                                      ? 'Detail Escrow'
+                                      : 'Detail COD'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
             secondChild: const SizedBox.shrink(),
@@ -272,11 +371,39 @@ class _OfferContextCardState extends State<OfferContextCard> {
     );
   }
 
+  bool _hasQuickActions(ChatThreadModel thread) {
+    final canDetail =
+        thread.targetItemId.isNotEmpty &&
+        AppRoutes.routes.containsKey(AppRoutes.itemDetail);
+    final canApprove =
+        thread.offerStatus == 'pending' &&
+        AppRoutes.routes.containsKey(AppRoutes.transactions);
+    final canEscrow =
+        _canOpenEscrow(thread) &&
+        AppRoutes.routes.containsKey(AppRoutes.escrowPayment);
+    return canDetail || canApprove || canEscrow;
+  }
+
+  bool _canOpenEscrow(ChatThreadModel thread) {
+    return thread.offerId.isNotEmpty &&
+        const {
+          'accepted',
+          'in_escrow',
+          'shipped',
+          'disputed',
+          'completed',
+          'auto_completed',
+        }.contains(thread.offerStatus);
+  }
+
   bool _checkValueGap(ChatThreadModel thread) {
     if (thread.offerType == 'beli') return false;
     if (thread.offeredItemValue != null && thread.offeredItemValue! > 0) {
+      final combinedOffered =
+          thread.offeredItemValue! +
+          (thread.offerType == 'tukar_tambah' ? thread.cashTopup : 0);
       return BusinessRules.hasSignificantValueGap(
-        offeredValue: thread.offeredItemValue!,
+        offeredValue: combinedOffered,
         targetValue: thread.targetItemValue,
       );
     }
@@ -285,8 +412,11 @@ class _OfferContextCardState extends State<OfferContextCard> {
 
   double _resolveGapPercent(ChatThreadModel thread) {
     if (thread.offeredItemValue != null && thread.offeredItemValue! > 0) {
+      final combinedOffered =
+          thread.offeredItemValue! +
+          (thread.offerType == 'tukar_tambah' ? thread.cashTopup : 0);
       return BusinessRules.calculateValueGapPercent(
-        offeredValue: thread.offeredItemValue!,
+        offeredValue: combinedOffered,
         targetValue: thread.targetItemValue,
       );
     }

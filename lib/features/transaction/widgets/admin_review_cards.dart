@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:swara/core/routes/app_routes.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
@@ -57,39 +58,130 @@ class AdminKycCard extends StatelessWidget {
                 : '${submission.cityLabel} · Pengguna ≥ 17 tahun',
             style: textTheme.bodySmall,
           ),
+          if ((submission.birthDate != null &&
+                  submission.birthDate!.isNotEmpty) ||
+              (submission.phone != null && submission.phone!.isNotEmpty) ||
+              (submission.fullAddress != null &&
+                  submission.fullAddress!.isNotEmpty)) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceMuted,
+                borderRadius: AppSpacing.inputRadius,
+                border: Border.all(color: AppColors.border, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (submission.birthDate != null &&
+                      submission.birthDate!.isNotEmpty)
+                    Text(
+                      'Tanggal Lahir: ${submission.birthDate}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  if (submission.phone != null && submission.phone!.isNotEmpty)
+                    Text(
+                      'No. HP: ${submission.phone}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  if (submission.fullAddress != null &&
+                      submission.fullAddress!.isNotEmpty)
+                    Text(
+                      'Alamat: ${submission.fullAddress}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (submission.hasDocUrl) ...[
             const SizedBox(height: AppSpacing.md),
-            Text('Dokumen Identitas KYC', style: textTheme.labelMedium),
-            const SizedBox(height: AppSpacing.xs),
-            ClipRRect(
-              borderRadius: AppSpacing.inputRadius,
-              child: Image.network(
-                submission.kycDocUrl!,
-                height: 140,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceMuted,
-                    borderRadius: AppSpacing.inputRadius,
-                    border: Border.all(color: AppColors.border, width: 1),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Dokumen Identitas KYC', style: textTheme.labelMedium),
+                Text(
+                  'Ketuk untuk perbesar',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: AppColors.primary,
                   ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.lock_outline_rounded,
-                        size: 18,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          'Dokumen terunggah di bucket privat kyc-docs.',
-                          style: textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            GestureDetector(
+              onTap: () {
+                showDialog<void>(
+                  context: context,
+                  builder: (dialogContext) => Dialog(
+                    backgroundColor: Colors.black,
+                    insetPadding: const EdgeInsets.all(AppSpacing.md),
+                    child: Stack(
+                      children: [
+                        InteractiveViewer(
+                          minScale: 0.8,
+                          maxScale: 4.0,
+                          child: Center(
+                            child: Image.network(
+                              submission.kycDocUrl!,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                        Positioned(
+                          top: AppSpacing.sm,
+                          right: AppSpacing.sm,
+                          child: IconButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              child: ClipRRect(
+                borderRadius: AppSpacing.inputRadius,
+                child: Image.network(
+                  submission.kycDocUrl!,
+                  height: 156,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceMuted,
+                      borderRadius: AppSpacing.inputRadius,
+                      border: Border.all(color: AppColors.border, width: 1),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          size: 18,
+                          color: AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            'Dokumen terunggah di bucket privat kyc-docs.',
+                            style: textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -198,39 +290,52 @@ class AdminModerationCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ItemThumbnail(photoUrl: item.firstPhotoUrl),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      style: textTheme.titleMedium,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      CurrencyFormatter.formatEstimated(item.estimatedValue),
-                      style: textTheme.titleSmall?.copyWith(
-                        color: AppColors.primary,
+          InkWell(
+            onTap:
+                item.id.isNotEmpty &&
+                    AppRoutes.routes.containsKey(AppRoutes.itemDetail)
+                ? () {
+                    Navigator.of(context).pushNamed(
+                      AppRoutes.itemDetail,
+                      arguments: item.id,
+                    );
+                  }
+                : null,
+            borderRadius: AppSpacing.inputRadius,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ItemThumbnail(photoUrl: item.firstPhotoUrl),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: textTheme.titleMedium,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Pemilik: ${item.ownerName ?? item.ownerId} · ${item.cityLabel}',
-                      style: textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        CurrencyFormatter.formatEstimated(item.estimatedValue),
+                        style: textTheme.titleSmall?.copyWith(
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Pemilik: ${item.ownerName ?? item.ownerId} · ${item.cityLabel}',
+                        style: textTheme.bodySmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (item.minusNote.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),

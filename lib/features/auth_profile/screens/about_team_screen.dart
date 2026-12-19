@@ -48,7 +48,7 @@ class AboutTeamScreen extends StatelessWidget {
     ),
     SwaraTeamMember(
       name: 'Ni Kadek Intan Lestari',
-      nim: '[Lengkapi NIM]',
+      nim: '2415051057',
       role: 'Anggota Tim',
       module: 'Transaksi Barter/Tukar Tambah/Beli, Reserved, Escrow/COD & Admin',
     ),
@@ -77,17 +77,15 @@ class AboutTeamScreen extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      width: 48,
-                      height: 48,
+                      width: 52,
+                      height: 52,
+                      padding: const EdgeInsets.all(7),
                       decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: AppSpacing.inputRadius,
-                      ),
-                      child: const Icon(
-                        Icons.swap_horiz_rounded,
                         color: AppColors.surface,
-                        size: 26,
+                        borderRadius: AppSpacing.inputRadius,
+                        border: Border.all(color: AppColors.border, width: 1),
                       ),
+                      child: const SwaraLogo(size: 38),
                     ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(

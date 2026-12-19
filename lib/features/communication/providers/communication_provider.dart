@@ -22,9 +22,26 @@ class CommunicationProvider extends ChangeNotifier {
   bool _isLoadingThreads = false;
   String? _threadsError;
   String _searchQuery = '';
+  static const Set<String> _purchasedStatuses = {
+    'accepted',
+    'in_escrow',
+    'shipped',
+    'completed',
+    'auto_completed',
+  };
+
+  static const Set<String> _finishedCleanupStatuses = {
+    'completed',
+    'auto_completed',
+    'rejected',
+    'cancelled_reserved',
+    'auto_cancelled',
+  };
+
   bool _isPreviewMode = false;
   Set<String> _archivedOfferIds = {};
   Set<String> _deletedOfferIds = {};
+  Map<String, DateTime> _deletedOfferTimestamps = {};
   bool _showArchivedOnly = false;
 
   // State room chat aktif (ChatRoomScreen)
@@ -56,8 +73,17 @@ class CommunicationProvider extends ChangeNotifier {
       _repository.currentUserId ??
       (isPreviewMode ? CommunicationRepository.previewUserId : null);
 
+  bool _isThreadDeleted(ChatThreadModel thread) {
+    if (!_deletedOfferIds.contains(thread.offerId)) return false;
+    final deletedAt = _deletedOfferTimestamps[thread.offerId];
+    if (deletedAt != null && thread.lastMessageAt.isAfter(deletedAt)) {
+      return false;
+    }
+    return true;
+  }
+
   List<ChatThreadModel> get threads => List.unmodifiable(
-    _threads.where((t) => !_deletedOfferIds.contains(t.offerId)),
+    _threads.where((t) => !_isThreadDeleted(t)),
   );
   bool get isLoadingThreads => _isLoadingThreads;
   String? get threadsError => _threadsError;
@@ -72,7 +98,7 @@ class CommunicationProvider extends ChangeNotifier {
   int get activeThreadsCount => _threads
       .where(
         (t) =>
-            !_deletedOfferIds.contains(t.offerId) &&
+            !_isThreadDeleted(t) &&
             !_archivedOfferIds.contains(t.offerId),
       )
       .length;
@@ -81,8 +107,20 @@ class CommunicationProvider extends ChangeNotifier {
   int get archivedThreadsCount => _threads
       .where(
         (t) =>
-            !_deletedOfferIds.contains(t.offerId) &&
+            !_isThreadDeleted(t) &&
             _archivedOfferIds.contains(t.offerId),
+      )
+      .length;
+
+  /// Jumlah percakapan yang sedang disembunyikan (soft-delete lokal).
+  int get deletedThreadsCount => _threads.where(_isThreadDeleted).length;
+
+  /// Jumlah percakapan berstatus selesai/batal yang masih tampil dan bisa dibersihkan massal.
+  int get finishedVisibleThreadsCount => _threads
+      .where(
+        (t) =>
+            !_isThreadDeleted(t) &&
+            _finishedCleanupStatuses.contains(t.offerStatus),
       )
       .length;
 
@@ -91,7 +129,7 @@ class CommunicationProvider extends ChangeNotifier {
   List<ChatThreadModel> get filteredThreads {
     final query = _searchQuery.trim().toLowerCase();
     final visible = _threads.where((thread) {
-      if (_deletedOfferIds.contains(thread.offerId)) return false;
+      if (_isThreadDeleted(thread)) return false;
       final isArchived = _archivedOfferIds.contains(thread.offerId);
       if (_showArchivedOnly != isArchived) return false;
       if (query.isEmpty) return true;
@@ -109,11 +147,15 @@ class CommunicationProvider extends ChangeNotifier {
     return List.unmodifiable(visible);
   }
 
-  /// Daftar riwayat pembelian & transaksi barang dari data offers user
-  /// (termasuk transaksi yang sudah diarsipkan agar riwayat tetap lengkap).
+  /// Daftar riwayat pembelian & transaksi aktif/selesai di mana user adalah
+  /// pengaju/pembeli (mengabaikan penawaran pending/ditolak/batal & penawaran masuk sebagai penjual).
   List<ChatThreadModel> get purchaseHistoryThreads {
     final items = _threads
-        .where((t) => t.offerType == 'beli' || t.isCurrentUserProposer || t.isCompleted)
+        .where(
+          (t) =>
+              t.isCurrentUserProposer &&
+              _purchasedStatuses.contains(t.offerStatus),
+        )
         .toList()
       ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
     return List.unmodifiable(items);
@@ -123,7 +165,7 @@ class CommunicationProvider extends ChangeNotifier {
 
   /// Jumlah total thread/notifikasi chat yang belum dibaca untuk badge lonceng AppBar.
   int get unreadNotificationCount => _threads
-      .where((t) => !_deletedOfferIds.contains(t.offerId))
+      .where((t) => !_isThreadDeleted(t))
       .fold(0, (total, thread) => total + thread.unreadCount);
 
   bool get hasUnreadNotifications => unreadNotificationCount > 0;
@@ -194,11 +236,15 @@ class CommunicationProvider extends ChangeNotifier {
       try {
         final userId = _repository.currentUserId!;
         final flags = await _repository.loadLocalChatFlags(userId);
-        _archivedOfferIds = flags.archivedIds;
-        _deletedOfferIds = flags.deletedIds;
+        if (flags != null) {
+          _archivedOfferIds = flags.archivedIds;
+          _deletedOfferIds = flags.deletedIds;
+          _deletedOfferTimestamps = flags.deletedTimestamps;
+        }
 
         final fetched = await _repository.fetchChatThreads();
         _threads = fetched;
+        _pruneRevivedDeletedThreads(userId);
         _threadsError = null;
       } catch (error) {
         _threadsError = _friendlyErrorMessage(
@@ -224,10 +270,14 @@ class CommunicationProvider extends ChangeNotifier {
         _repository
             .loadLocalChatFlags(CommunicationRepository.previewUserId)
             .then((flags) {
-              if (_isDisposed || !_isPreviewMode) return;
+              if (_isDisposed || !_isPreviewMode || flags == null) return;
               if (flags.archivedIds.isEmpty && flags.deletedIds.isEmpty) return;
               _archivedOfferIds = {..._archivedOfferIds, ...flags.archivedIds};
               _deletedOfferIds = {..._deletedOfferIds, ...flags.deletedIds};
+              _deletedOfferTimestamps = {
+                ..._deletedOfferTimestamps,
+                ...flags.deletedTimestamps,
+              };
               _safeNotify();
             }),
       );
@@ -271,9 +321,12 @@ class CommunicationProvider extends ChangeNotifier {
   }
 
   /// Menghapus/menyembunyikan percakapan secara lokal (soft-delete) tanpa
-  /// menghapus baris transaksi di database Supabase.
+  /// menghapus baris transaksi di database Supabase. Jika ada pesan baru
+  /// masuk setelah waktu hapus, chat akan otomatis muncul kembali.
   Future<void> deleteThread(String offerId) async {
+    final now = DateTime.now();
     _deletedOfferIds = {..._deletedOfferIds, offerId};
+    _deletedOfferTimestamps = {..._deletedOfferTimestamps, offerId: now};
     _archivedOfferIds = Set<String>.from(_archivedOfferIds)..remove(offerId);
     if (_activeOfferId == offerId) {
       await closeChatRoom();
@@ -283,9 +336,112 @@ class CommunicationProvider extends ChangeNotifier {
 
     final uid = activeUserId;
     if (uid != null) {
-      await _repository.saveDeletedChatIds(uid, _deletedOfferIds);
+      await _repository.saveDeletedChatIds(
+        uid,
+        _deletedOfferIds,
+        timestamps: _deletedOfferTimestamps,
+      );
       await _repository.saveArchivedChatIds(uid, _archivedOfferIds);
     }
+  }
+
+  /// Menghapus massal seluruh percakapan berstatus selesai/dibatalkan agar
+  /// daftar chat tidak menumpuk. Mengembalikan jumlah chat yang dibersihkan.
+  Future<int> deleteFinishedThreads() async {
+    final targets = _threads
+        .where(
+          (t) =>
+              !_isThreadDeleted(t) &&
+              _finishedCleanupStatuses.contains(t.offerStatus),
+        )
+        .map((t) => t.offerId)
+        .toList();
+    if (targets.isEmpty) return 0;
+
+    final now = DateTime.now();
+    final nextDeleted = Set<String>.from(_deletedOfferIds)..addAll(targets);
+    final nextTimestamps = Map<String, DateTime>.from(_deletedOfferTimestamps);
+    for (final id in targets) {
+      nextTimestamps[id] = now;
+    }
+    final nextArchived = Set<String>.from(_archivedOfferIds)
+      ..removeAll(targets);
+
+    _deletedOfferIds = nextDeleted;
+    _deletedOfferTimestamps = nextTimestamps;
+    _archivedOfferIds = nextArchived;
+
+    if (_activeOfferId != null && targets.contains(_activeOfferId)) {
+      await closeChatRoom();
+    } else {
+      _safeNotify();
+    }
+
+    final uid = activeUserId;
+    if (uid != null) {
+      await _repository.saveDeletedChatIds(
+        uid,
+        _deletedOfferIds,
+        timestamps: _deletedOfferTimestamps,
+      );
+      await _repository.saveArchivedChatIds(uid, _archivedOfferIds);
+    }
+    return targets.length;
+  }
+
+  /// Memulihkan semua percakapan yang sebelumnya dihapus secara lokal.
+  Future<void> restoreAllDeletedThreads() async {
+    if (_deletedOfferIds.isEmpty) return;
+    _deletedOfferIds = {};
+    _deletedOfferTimestamps = {};
+    _safeNotify();
+
+    final uid = activeUserId;
+    if (uid != null) {
+      await _repository.saveDeletedChatIds(
+        uid,
+        _deletedOfferIds,
+        timestamps: _deletedOfferTimestamps,
+      );
+    }
+  }
+
+  void _pruneRevivedDeletedThreads(String userId) {
+    final revived = <String>[];
+    for (final thread in _threads) {
+      if (!_deletedOfferIds.contains(thread.offerId)) continue;
+      final deletedAt = _deletedOfferTimestamps[thread.offerId];
+      if (deletedAt != null && thread.lastMessageAt.isAfter(deletedAt)) {
+        revived.add(thread.offerId);
+      }
+    }
+    if (revived.isEmpty) return;
+    _deletedOfferIds = Set<String>.from(_deletedOfferIds)..removeAll(revived);
+    _deletedOfferTimestamps = Map<String, DateTime>.from(
+      _deletedOfferTimestamps,
+    )..removeWhere((k, _) => revived.contains(k));
+    unawaited(
+      _repository.saveDeletedChatIds(
+        userId,
+        _deletedOfferIds,
+        timestamps: _deletedOfferTimestamps,
+      ),
+    );
+  }
+
+  /// Membersihkan state percakapan & menutup subscription saat user logout.
+  Future<void> resetSessionState() async {
+    await closeChatRoom();
+    _threads = [];
+    _isLoadingThreads = false;
+    _threadsError = null;
+    _searchQuery = '';
+    _isPreviewMode = false;
+    _archivedOfferIds = {};
+    _deletedOfferIds = {};
+    _deletedOfferTimestamps = {};
+    _showArchivedOnly = false;
+    _safeNotify();
   }
 
   /// Mengubah kata kunci pencarian percakapan secara lokal.
@@ -336,6 +492,29 @@ class CommunicationProvider extends ChangeNotifier {
     }
   }
 
+  /// Mencari percakapan yang sudah ada untuk barang [itemId] (dipakai oleh
+  /// tombol Chat pada `ItemDetailScreen` agar tidak menuju ruang chat kosong).
+  Future<ChatThreadModel?> findThreadForItem(String itemId) async {
+    if (itemId.isEmpty) return null;
+    if (_threads.isEmpty) {
+      if (_repository.isAuthenticated) {
+        await loadThreads(showLoading: false);
+      } else if (_isPreviewMode) {
+        _threads = _repository.getPreviewThreads();
+      }
+    }
+    const preferred = {'accepted', 'in_escrow', 'shipped', 'pending'};
+    for (final t in _threads) {
+      if (t.targetItemId == itemId && preferred.contains(t.offerStatus)) {
+        return t;
+      }
+    }
+    for (final t in _threads) {
+      if (t.targetItemId == itemId) return t;
+    }
+    return null;
+  }
+
   /// Membuka room chat untuk `offerId`, memuat riwayat pesan, dan memulai
   /// subscription Supabase Realtime secara aman (membatalkan listener lama dulu).
   Future<void> openChatRoom(String offerId, {ChatThreadModel? thread}) async {
@@ -355,6 +534,12 @@ class CommunicationProvider extends ChangeNotifier {
     // Jalur Mode Preview lokal saat sesi login belum tersedia.
     if (!_repository.isAuthenticated) {
       if (_isPreviewMode) {
+        if (_activeThread == null) {
+          if (_threads.isEmpty) {
+            _threads = _repository.getPreviewThreads();
+          }
+          _activeThread = _findThreadByOfferId(offerId);
+        }
         _messages = _repository.getPreviewMessages(offerId);
         _messagesError = null;
       } else {
@@ -366,8 +551,16 @@ class CommunicationProvider extends ChangeNotifier {
       return;
     }
 
-    // Jalur utama Supabase: muat riwayat awal lalu pasang Realtime stream.
+    // Jalur utama Supabase: pastikan metadata thread termuat (mis. saat dibuka
+    // langsung dari NotificationsScreen sebelum tab Chat sempat dibuka).
     try {
+      if (_activeThread == null) {
+        final fetchedThreads = await _repository.fetchChatThreads();
+        if (_isDisposed || _activeOfferId != offerId) return;
+        _threads = fetchedThreads;
+        _activeThread = _findThreadByOfferId(offerId);
+      }
+
       final initialMessages = await _repository.fetchMessages(offerId);
       if (_isDisposed || _activeOfferId != offerId) return;
 
@@ -419,7 +612,7 @@ class CommunicationProvider extends ChangeNotifier {
     final target = _activeOfferId == offerId
         ? _activeThread
         : _findThreadByOfferId(offerId);
-    if (target == null || !target.isCod || target.isCompleted) return false;
+    if (target == null || !target.canConfirmCod) return false;
     if (_isUpdatingOfferStatus) return false;
 
     _isUpdatingOfferStatus = true;

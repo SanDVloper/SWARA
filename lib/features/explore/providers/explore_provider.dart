@@ -83,6 +83,16 @@ class ExploreProvider extends ChangeNotifier {
     await loadItems();
   }
 
+  /// Membersihkan state feed saat logout agar sesi berikutnya memuat ulang data segar.
+  void resetSessionState() {
+    _items = const [];
+    _filter = const ExploreFilter();
+    _isLoading = false;
+    _hasInitialized = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   String _friendlyErrorMessage(Object error) {
     final text = error.toString();
     if (text.contains('Koneksi Supabase belum aktif')) {

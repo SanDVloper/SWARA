@@ -48,6 +48,7 @@ class CallProvider extends ChangeNotifier {
   // Timer & guard internal
   Timer? _durationTimer;
   Timer? _previewConnectTimer;
+  Timer? _disconnectGraceTimer;
   bool _wasEverConnected = false;
   bool _hasLoggedCurrentCall = false;
   bool _isDisposed = false;
@@ -342,7 +343,11 @@ class CallProvider extends ChangeNotifier {
     }
 
     await _callRepository.closePeerConnection();
-    await _saveCallLogIfNeeded(logText);
+    // Pada sesi Supabase live, hanya pihak yang mengakhiri/menolak panggilan
+    // (`sendRemoteSignal == true`) yang mencatat 1 baris `call_log` agar tidak duplikat.
+    if (sendRemoteSignal || _isPreviewCall || !_callRepository.isAuthenticated) {
+      await _saveCallLogIfNeeded(logText);
+    }
 
     _incomingOffer = null;
     _status = CallStatus.ended;
@@ -380,6 +385,7 @@ class CallProvider extends ChangeNotifier {
   void resetToIdle() {
     if (isCallActive) return;
     _stopAllTimers();
+    unawaited(_callRepository.closePeerConnection());
     _status = CallStatus.idle;
     _errorMessage = null;
     _micPermissionResult = null;
@@ -480,16 +486,30 @@ class CallProvider extends ChangeNotifier {
 
     switch (state) {
       case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+        _disconnectGraceTimer?.cancel();
+        _disconnectGraceTimer = null;
         _markConnected();
         break;
       case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         _stopAllTimers();
+        unawaited(_callRepository.closePeerConnection());
         _status = CallStatus.error;
         _errorMessage =
             'Koneksi audio WebRTC terputus. Periksa jaringan internetmu lalu coba lagi.';
         _safeNotify();
         break;
       case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+        // Beri jeda 6 detik sebelum memutus panggilan karena jaringan seluler
+        // sering mengalami status Disconnected sementara lalu pulih sendiri.
+        if (_status == CallStatus.connected && _disconnectGraceTimer == null) {
+          _disconnectGraceTimer = Timer(const Duration(seconds: 6), () {
+            _disconnectGraceTimer = null;
+            if (!_isDisposed && _status == CallStatus.connected) {
+              unawaited(endCall(sendRemoteSignal: false));
+            }
+          });
+        }
+        break;
       case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
         if (_status == CallStatus.connected) {
           unawaited(endCall(sendRemoteSignal: false));
@@ -557,6 +577,8 @@ class CallProvider extends ChangeNotifier {
     _previewConnectTimer = null;
     _durationTimer?.cancel();
     _durationTimer = null;
+    _disconnectGraceTimer?.cancel();
+    _disconnectGraceTimer = null;
   }
 
   Future<void> _saveCallLogIfNeeded(String logText) async {

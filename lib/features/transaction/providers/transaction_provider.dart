@@ -36,6 +36,7 @@ class TransactionProvider extends ChangeNotifier {
   String _selectedType = OfferType.barter;
   OfferItemSummary? _selectedOfferedItem;
   int _cashTopup = 0;
+  String _selectedCreatePaymentMethod = PaymentChannel.qris;
   OfferModel? _lastCreatedOffer;
 
   // --- State Daftar Penawaran & Penguncian (T13) ---
@@ -86,6 +87,7 @@ class TransactionProvider extends ChangeNotifier {
   String get selectedType => _selectedType;
   OfferItemSummary? get selectedOfferedItem => _selectedOfferedItem;
   int get cashTopup => _cashTopup;
+  String get selectedCreatePaymentMethod => _selectedCreatePaymentMethod;
   OfferModel? get lastCreatedOffer => _lastCreatedOffer;
 
   List<String> get supportedModes {
@@ -124,8 +126,11 @@ class TransactionProvider extends ChangeNotifier {
     if (target == null || offered == null || _selectedType == OfferType.beli) {
       return 0;
     }
+    final combinedOffered =
+        offered.estimatedValue +
+        (_selectedType == OfferType.tukarTambah ? _cashTopup : 0);
     return BusinessRules.calculateValueGapPercent(
-      offeredValue: offered.estimatedValue,
+      offeredValue: combinedOffered,
       targetValue: target.estimatedValue,
     );
   }
@@ -136,8 +141,11 @@ class TransactionProvider extends ChangeNotifier {
     if (target == null || offered == null || _selectedType == OfferType.beli) {
       return false;
     }
+    final combinedOffered =
+        offered.estimatedValue +
+        (_selectedType == OfferType.tukarTambah ? _cashTopup : 0);
     return BusinessRules.hasSignificantValueGap(
-      offeredValue: offered.estimatedValue,
+      offeredValue: combinedOffered,
       targetValue: target.estimatedValue,
     );
   }
@@ -400,7 +408,9 @@ class TransactionProvider extends ChangeNotifier {
         } else {
           _selectedPaymentMethod = PaymentChannel.qris;
         }
-        if (fetched.isDisputed) {
+        if (fetched.isDisputed ||
+            fetched.isCompleted ||
+            fetched.isAutoCancelled) {
           _activeDispute = await _repository.fetchDisputeByOfferId(trimmedId);
         }
       }
@@ -884,6 +894,17 @@ class TransactionProvider extends ChangeNotifier {
     setCashTopup(parsed);
   }
 
+  /// Memilih preferensi metode pembayaran digital (QRIS/OVO/Transfer) pada form penawaran.
+  void selectCreatePaymentMethod(String method) {
+    if (!PaymentChannel.all.contains(method) ||
+        _selectedCreatePaymentMethod == method) {
+      return;
+    }
+    _selectedCreatePaymentMethod = method;
+    _submitErrorMessage = null;
+    notifyListeners();
+  }
+
   /// Memvalidasi aturan bisnis lalu mengirim penawaran baru ke Repository.
   Future<bool> submitOffer() async {
     _submitErrorMessage = _validateBeforeSubmit();
@@ -904,6 +925,9 @@ class TransactionProvider extends ChangeNotifier {
             ? null
             : _selectedOfferedItem,
         cashTopup: _selectedType == OfferType.barter ? 0 : _cashTopup,
+        paymentMethod: effectiveLogisticsType == LogisticsType.ekspedisi
+            ? _selectedCreatePaymentMethod
+            : null,
       );
       _lastCreatedOffer = created;
       _upsertOfferInList(created);
@@ -1001,6 +1025,53 @@ class TransactionProvider extends ChangeNotifier {
           '${result.cancelledCompetingOffers} penawaran ganda lainnya otomatis dibatalkan.';
     }
     return 'Penawaran disetujui. Barang kini berstatus reserved selama 48 jam untuk lanjut proses.';
+  }
+
+  /// Membersihkan seluruh cache transaksi, Escrow, & data sensitif Admin saat logout.
+  void resetSessionState() {
+    _isCreateLoading = false;
+    _isSubmitting = false;
+    _createErrorMessage = null;
+    _submitErrorMessage = null;
+    _targetItem = null;
+    _myAvailableItems = [];
+    _isUnder17 = false;
+    _selectedType = OfferType.barter;
+    _selectedOfferedItem = null;
+    _cashTopup = 0;
+    _selectedCreatePaymentMethod = PaymentChannel.qris;
+    _lastCreatedOffer = null;
+
+    _isLoading = false;
+    _errorMessage = null;
+    _processingListOfferId = null;
+    _listActionMessage = null;
+    _listActionErrorMessage = null;
+    _lastAcceptResult = null;
+    _activeTab = TransactionOfferTab.incoming;
+    _statusFilter = TransactionStatusFilter.all;
+    _offers = const [];
+
+    _activeOffer = null;
+    _activeDispute = null;
+    _isDetailLoading = false;
+    _isDetailSubmitting = false;
+    _detailErrorMessage = null;
+    _detailActionMessage = null;
+    _detailActionErrorMessage = null;
+    _selectedPaymentMethod = PaymentChannel.qris;
+
+    _isAdminLoading = false;
+    _isAdminAuthorized = false;
+    _adminErrorMessage = null;
+    _adminProcessingId = null;
+    _adminActionMessage = null;
+    _adminActionErrorMessage = null;
+    _adminTab = AdminPanelTab.disputes;
+    _adminDisputes = const [];
+    _adminKycQueue = const [];
+    _adminModerationItems = const [];
+    notifyListeners();
   }
 
   String _cleanErrorMessage(Object error) {

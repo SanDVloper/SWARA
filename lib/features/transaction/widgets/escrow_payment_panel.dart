@@ -4,6 +4,7 @@ import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/utils/currency_formatter.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
 import 'package:swara/features/transaction/models/offer_model.dart';
+import 'package:swara/features/transaction/widgets/swara_qris_card.dart';
 import 'package:swara/features/transaction/widgets/transaction_option_tile.dart';
 
 /// Kartu pemilih metode transaksi Ekspedisi + Escrow vs COD (bypass Escrow).
@@ -90,34 +91,79 @@ class CodBypassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final isCompleted = offer.isCompleted;
+    final isCancelled =
+        offer.isAutoCancelled || offer.isRejected || offer.isCancelledReserved;
+    final isDisputed = offer.isDisputed;
+
+    final Color accentColor;
+    final Color bgColor;
+    final Color borderColor;
+    final IconData icon;
+    final String title;
+    final String description;
+
+    if (isCompleted) {
+      accentColor = AppColors.success;
+      bgColor = AppColors.successSoft;
+      borderColor = AppColors.successBorder;
+      icon = Icons.check_circle_rounded;
+      title = 'COD Selesai · Transaksi Terkonfirmasi';
+      description =
+          'Serah terima barang secara langsung (COD) telah dikonfirmasi selesai. Transaksi ditutup.';
+    } else if (isDisputed) {
+      accentColor = AppColors.error;
+      bgColor = AppColors.errorSoft;
+      borderColor = AppColors.errorBorder;
+      icon = Icons.report_problem_rounded;
+      title = 'COD Dalam Sengketa';
+      description =
+          'Transaksi COD sedang ditinjau Admin Escrow berdasarkan laporan dan bukti yang diajukan.';
+    } else if (isCancelled) {
+      accentColor = AppColors.error;
+      bgColor = AppColors.errorSoft;
+      borderColor = AppColors.errorBorder;
+      icon = Icons.cancel_rounded;
+      title = 'Transaksi COD Dibatalkan';
+      description =
+          'Transaksi COD ini telah dibatalkan dan tidak lagi aktif.';
+    } else {
+      accentColor = AppColors.primary;
+      bgColor = AppColors.primarySoft;
+      borderColor = AppColors.primaryBorder;
+      icon = Icons.handshake_rounded;
+      title = 'COD Aktif · Melewati Sistem Escrow';
+      description =
+          'Tidak ada penahanan dana Escrow pada transaksi COD. Koordinasikan titik temu aman, periksa kondisi fisik barang sesuai Validation Survey, lalu konfirmasi selesai.';
+    }
 
     return SwaraCard(
-      backgroundColor: AppColors.primarySoft,
-      borderColor: AppColors.primaryBorder,
+      backgroundColor: bgColor,
+      borderColor: borderColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.handshake_rounded,
-                color: AppColors.primary,
-                size: 20,
-              ),
+              Icon(icon, color: accentColor, size: 20),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'COD Aktif · Melewati Sistem Escrow',
-                  style: textTheme.titleMedium?.copyWith(
-                    color: AppColors.primary,
-                  ),
+                  title,
+                  style: textTheme.titleMedium?.copyWith(color: accentColor),
                 ),
               ),
+              if (isCompleted)
+                const SwaraBadge(
+                  label: 'COD Selesai',
+                  tone: SwaraBadgeTone.success,
+                  icon: Icons.check_circle_rounded,
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Tidak ada penahanan dana Escrow pada transaksi COD. Koordinasikan titik temu aman, periksa kondisi fisik barang sesuai Validation Survey, lalu konfirmasi selesai.',
+            description,
             style: textTheme.bodySmall?.copyWith(color: AppColors.textPrimary),
           ),
           if (offer.cashTopup > 0) ...[
@@ -125,10 +171,15 @@ class CodBypassPanel extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Dibayar langsung saat COD', style: textTheme.bodySmall),
+                Text(
+                  isCompleted
+                      ? 'Total dibayar saat COD'
+                      : 'Dibayar langsung saat COD',
+                  style: textTheme.bodySmall,
+                ),
                 Text(
                   CurrencyFormatter.formatRupiah(offer.cashTopup),
-                  style: textTheme.titleSmall?.copyWith(color: AppColors.primary),
+                  style: textTheme.titleSmall?.copyWith(color: accentColor),
                 ),
               ],
             ),
@@ -203,13 +254,19 @@ class EscrowDepositPanel extends StatelessWidget {
             noDepositText:
                 offer.type == OfferType.beli ? 'Tidak perlu setoran' : null,
           ),
-          if (offer.paymentMethod != null && offer.paymentMethod!.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.sm),
+          if (offer.paymentMethod != null && offer.paymentMethod!.isNotEmpty)
             Text(
-              'Kanal terakhir dipakai: ${offer.paymentMethodLabel}',
+              offer.isBothEscrowPaid
+                  ? 'Kanal pembayaran dipakai: ${offer.paymentMethodLabel}'
+                  : 'Kanal pembayaran dipilih: ${offer.paymentMethodLabel} (QRIS · OVO · Transfer)',
+              style: textTheme.bodySmall,
+            )
+          else
+            Text(
+              'Kanal pembayaran Escrow didukung: QRIS · OVO · Transfer Bank',
               style: textTheme.bodySmall,
             ),
-          ],
           if (userNeedsToPay) ...[
             const Divider(height: AppSpacing.xl),
             Text('Simulasi Pembayaran Digital', style: textTheme.titleSmall),
@@ -241,7 +298,7 @@ class EscrowDepositPanel extends StatelessWidget {
                 Expanded(
                   child: TransactionOptionTile(
                     title: 'Transfer',
-                    subtitle: 'Virtual Acc',
+                    subtitle: 'Bank VA',
                     icon: Icons.account_balance_rounded,
                     isSelected:
                         selectedPaymentMethod == PaymentChannel.transfer,
@@ -252,8 +309,16 @@ class EscrowDepositPanel extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
+            PaymentChannelInstructionCard(
+              paymentMethod: selectedPaymentMethod,
+              offerId: offer.id,
+              amount: offer.depositForUser(currentUserId),
+            ),
+            const SizedBox(height: AppSpacing.md),
             SwaraButton(
-              label: 'Bayar & Setor ke Escrow (Simulasi)',
+              label: selectedPaymentMethod == PaymentChannel.qris
+                  ? 'Konfirmasi Sudah Bayar QRIS (Simulasi)'
+                  : 'Bayar & Setor ke Escrow (Simulasi)',
               icon: Icons.lock_outline_rounded,
               isLoading: isProcessing,
               onPressed: isProcessing ? null : onPayEscrow,

@@ -41,13 +41,6 @@ class ProfileScreen extends StatelessWidget {
     BuildContext context,
     UserProfile user,
   ) async {
-    final formKey = GlobalKey<FormState>();
-    final nameCtrl = TextEditingController(text: user.fullName);
-    final cityCtrl = TextEditingController(text: user.cityLabel);
-    final phoneCtrl = TextEditingController(text: user.phone ?? '');
-    final addressCtrl = TextEditingController(text: user.fullAddress ?? '');
-    final phoneRegex = RegExp(r'^[0-9]{10,15}$');
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -57,114 +50,8 @@ class ProfileScreen extends StatelessWidget {
           top: Radius.circular(AppSpacing.rCard),
         ),
       ),
-      builder: (sheetContext) {
-        final bottomInset = MediaQuery.of(sheetContext).viewInsets.bottom;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg + bottomInset,
-          ),
-          child: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Edit Profil',
-                        style: Theme.of(sheetContext).textTheme.titleLarge,
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(sheetContext).pop(),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SwaraTextField(
-                    label: 'Nama Lengkap',
-                    controller: nameCtrl,
-                    prefixIcon: Icons.person_rounded,
-                    validator: (value) {
-                      final trimmed = value?.trim() ?? '';
-                      if (trimmed.isEmpty) return 'Nama lengkap wajib diisi.';
-                      if (trimmed.length < 3) {
-                        return 'Nama lengkap minimal 3 karakter.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SwaraTextField(
-                    label: 'Kota / Kecamatan (Publik)',
-                    controller: cityCtrl,
-                    prefixIcon: Icons.location_on_rounded,
-                    validator: (value) {
-                      final trimmed = value?.trim() ?? '';
-                      if (trimmed.isEmpty) return 'Kota/kecamatan wajib diisi.';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SwaraTextField(
-                    label: 'Nomor HP (Privat)',
-                    controller: phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    prefixIcon: Icons.phone_rounded,
-                    validator: (value) {
-                      final trimmed = value?.trim() ?? '';
-                      if (trimmed.isEmpty) return null;
-                      if (!phoneRegex.hasMatch(trimmed)) {
-                        return 'Nomor HP harus 10–15 digit angka.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  SwaraTextField(
-                    label: 'Alamat Lengkap (Privat)',
-                    controller: addressCtrl,
-                    maxLines: 2,
-                    prefixIcon: Icons.home_rounded,
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  Consumer<AuthProvider>(
-                    builder: (_, auth, _) => SwaraButton(
-                      label: 'Simpan Perubahan',
-                      icon: Icons.check_rounded,
-                      isLoading: auth.isLoading,
-                      onPressed: () async {
-                        if (!formKey.currentState!.validate()) return;
-                        final ok = await auth.updateProfile(
-                          fullName: nameCtrl.text,
-                          cityLabel: cityCtrl.text,
-                          phone: phoneCtrl.text,
-                          fullAddress: addressCtrl.text,
-                        );
-                        if (ok && sheetContext.mounted) {
-                          Navigator.of(sheetContext).pop();
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (_) => _EditProfileBottomSheet(user: user),
     );
-
-    nameCtrl.dispose();
-    cityCtrl.dispose();
-    phoneCtrl.dispose();
-    addressCtrl.dispose();
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
@@ -610,6 +497,174 @@ class _ProfileMenuTile extends StatelessWidget {
           color: AppColors.textSecondary,
         ),
         onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _EditProfileBottomSheet extends StatefulWidget {
+  const _EditProfileBottomSheet({required this.user});
+
+  final UserProfile user;
+
+  @override
+  State<_EditProfileBottomSheet> createState() =>
+      _EditProfileBottomSheetState();
+}
+
+class _EditProfileBottomSheetState extends State<_EditProfileBottomSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _phoneRegex = RegExp(r'^[0-9]{10,15}$');
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _cityCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _addressCtrl;
+  String? _submitError;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.user.fullName);
+    _cityCtrl = TextEditingController(text: widget.user.cityLabel);
+    _phoneCtrl = TextEditingController(text: widget.user.phone ?? '');
+    _addressCtrl = TextEditingController(text: widget.user.fullAddress ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _cityCtrl.dispose();
+    _phoneCtrl.dispose();
+    _addressCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg + bottomInset,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Edit Profil',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (_submitError != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.errorSoft,
+                    borderRadius: AppSpacing.inputRadius,
+                    border: Border.all(color: AppColors.errorBorder),
+                  ),
+                  child: Text(
+                    _submitError!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.error,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              SwaraTextField(
+                label: 'Nama Lengkap',
+                controller: _nameCtrl,
+                prefixIcon: Icons.person_rounded,
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return 'Nama lengkap wajib diisi.';
+                  if (trimmed.length < 3) {
+                    return 'Nama lengkap minimal 3 karakter.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SwaraTextField(
+                label: 'Kota / Kecamatan (Publik)',
+                controller: _cityCtrl,
+                prefixIcon: Icons.location_on_rounded,
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return 'Kota/kecamatan wajib diisi.';
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SwaraTextField(
+                label: 'Nomor HP (Privat)',
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                prefixIcon: Icons.phone_rounded,
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return null;
+                  if (!_phoneRegex.hasMatch(trimmed)) {
+                    return 'Nomor HP harus 10–15 digit angka.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SwaraTextField(
+                label: 'Alamat Lengkap (Privat)',
+                controller: _addressCtrl,
+                maxLines: 2,
+                prefixIcon: Icons.home_rounded,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              Consumer<AuthProvider>(
+                builder: (_, auth, _) => SwaraButton(
+                  label: 'Simpan Perubahan',
+                  icon: Icons.check_rounded,
+                  isLoading: auth.isLoading,
+                  onPressed: () async {
+                    if (!_formKey.currentState!.validate()) return;
+                    setState(() => _submitError = null);
+                    final ok = await auth.updateProfile(
+                      fullName: _nameCtrl.text,
+                      cityLabel: _cityCtrl.text,
+                      phone: _phoneCtrl.text,
+                      fullAddress: _addressCtrl.text,
+                    );
+                    if (!context.mounted) return;
+                    if (ok) {
+                      Navigator.of(context).pop();
+                    } else {
+                      setState(() {
+                        _submitError =
+                            auth.errorMessage ??
+                            'Gagal menyimpan perubahan profil. Coba lagi.';
+                      });
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

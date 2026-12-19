@@ -81,7 +81,7 @@ void main() {
     });
   });
 
-  testWidgets('MainShell menampilkan 4 tab navigasi utama', (tester) async {
+  testWidgets('MainShell menampilkan 5 tab navigasi utama termasuk Transaksi', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
@@ -93,8 +93,14 @@ void main() {
     expect(find.text('SWARA'), findsOneWidget);
     expect(find.text('Beranda'), findsOneWidget);
     expect(find.text('Upload'), findsOneWidget);
+    expect(find.text('Transaksi'), findsOneWidget);
     expect(find.text('Chat'), findsOneWidget);
     expect(find.text('Profil'), findsOneWidget);
+
+    // Pindah ke tab Transaksi untuk cek akses langsung persetujuan transaksi
+    await tester.tap(find.text('Transaksi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Penawaran & Transaksi'), findsWidgets);
 
     // Pindah ke tab Upload untuk cek transisi AnimatedSwitcher
     await tester.tap(find.text('Upload'));

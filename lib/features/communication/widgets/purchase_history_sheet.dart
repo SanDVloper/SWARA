@@ -208,33 +208,47 @@ class _PurchaseHistoryCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Thumbnail barang
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceMuted,
-              borderRadius: AppSpacing.inputRadius,
-              border: Border.all(color: AppColors.border, width: 1),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child:
-                thread.targetItemPhotoUrl != null &&
-                    thread.targetItemPhotoUrl!.isNotEmpty
-                ? Image.network(
-                    thread.targetItemPhotoUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const Icon(
+          // Thumbnail barang — tekan gambar untuk membuka Detail Barang
+          GestureDetector(
+            onTap:
+                thread.targetItemId.isNotEmpty &&
+                    AppRoutes.routes.containsKey(AppRoutes.itemDetail)
+                ? () {
+                    Navigator.of(context).pop();
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.itemDetail,
+                      arguments: thread.targetItemId,
+                    );
+                  }
+                : null,
+            child: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceMuted,
+                borderRadius: AppSpacing.inputRadius,
+                border: Border.all(color: AppColors.border, width: 1),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child:
+                  thread.targetItemPhotoUrl != null &&
+                      thread.targetItemPhotoUrl!.isNotEmpty
+                  ? Image.network(
+                      thread.targetItemPhotoUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.inventory_2_rounded,
+                        size: 24,
+                        color: AppColors.textSecondary,
+                      ),
+                    )
+                  : const Icon(
                       Icons.inventory_2_rounded,
                       size: 24,
                       color: AppColors.textSecondary,
                     ),
-                  )
-                : const Icon(
-                    Icons.inventory_2_rounded,
-                    size: 24,
-                    color: AppColors.textSecondary,
-                  ),
+            ),
           ),
           const SizedBox(width: AppSpacing.md),
 

@@ -361,7 +361,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   ),
                 ),
 
-                // Filter tab Utama vs Arsip
+                // Filter tab Utama vs Arsip + menu bersih-bersih chat menumpuk
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,
@@ -389,6 +389,83 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         selected: provider.showArchivedOnly,
                         onSelected: (_) => provider.setShowArchivedOnly(true),
                       ),
+                      const Spacer(),
+                      if (provider.finishedVisibleThreadsCount > 0 ||
+                          provider.deletedThreadsCount > 0)
+                        PopupMenuButton<String>(
+                          tooltip: 'Kelola chat menumpuk',
+                          icon: const Icon(
+                            Icons.cleaning_services_rounded,
+                            size: 20,
+                            color: AppColors.textSecondary,
+                          ),
+                          onSelected: (value) async {
+                            if (value == 'clean_finished') {
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  backgroundColor: AppColors.surface,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: AppSpacing.cardRadius,
+                                  ),
+                                  title: const Text('Bersihkan Chat Selesai?'),
+                                  content: Text(
+                                    'Sembunyikan ${provider.finishedVisibleThreadsCount} percakapan yang sudah selesai atau dibatalkan dari daftar chat? Data transaksi tetap aman di Riwayat Pembelian.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext).pop(false),
+                                      child: const Text('Batal'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext).pop(true),
+                                      child: const Text('Bersihkan'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed != true || !mounted) return;
+                              final removed =
+                                  await provider.deleteFinishedThreads();
+                              if (!mounted || removed == 0) return;
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '$removed percakapan selesai/batal berhasil dibersihkan.',
+                                  ),
+                                ),
+                              );
+                            } else if (value == 'restore_deleted') {
+                              await provider.restoreAllDeletedThreads();
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Semua chat yang dihapus telah dipulihkan.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            if (provider.finishedVisibleThreadsCount > 0)
+                              PopupMenuItem<String>(
+                                value: 'clean_finished',
+                                child: Text(
+                                  'Bersihkan chat selesai/batal (${provider.finishedVisibleThreadsCount})',
+                                ),
+                              ),
+                            if (provider.deletedThreadsCount > 0)
+                              PopupMenuItem<String>(
+                                value: 'restore_deleted',
+                                child: Text(
+                                  'Pulihkan chat terhapus (${provider.deletedThreadsCount})',
+                                ),
+                              ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -608,6 +685,19 @@ class _ChatThreadCard extends StatelessWidget {
                     Text(
                       _formatTimestamp(thread.lastMessageAt),
                       style: textTheme.bodySmall,
+                    ),
+                    const SizedBox(width: 2),
+                    InkWell(
+                      onTap: onLongPress,
+                      borderRadius: AppSpacing.pillRadius,
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.more_vert_rounded,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                     ),
                   ],
                 ),

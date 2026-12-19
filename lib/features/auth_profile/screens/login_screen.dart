@@ -73,17 +73,18 @@ class _LoginScreenState extends State<LoginScreen> {
                   Row(
                     children: [
                       Container(
-                        width: 44,
-                        height: 44,
+                        width: 64,
+                        height: 64,
+                        padding: const EdgeInsets.all(9),
                         decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: AppSpacing.inputRadius,
-                        ),
-                        child: const Icon(
-                          Icons.swap_horiz_rounded,
                           color: AppColors.surface,
-                          size: 24,
+                          borderRadius: AppSpacing.cardRadius,
+                          border: Border.all(
+                            color: AppColors.border,
+                            width: 1,
+                          ),
                         ),
+                        child: const SwaraLogo(size: 46),
                       ),
                       const SizedBox(width: AppSpacing.md),
                       Column(
@@ -91,7 +92,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           Text('SWARA', style: textTheme.headlineSmall),
                           Text(
-                            'Smarter switch, better life',
+                            'Switch for All Product Era',
                             style: textTheme.bodySmall,
                           ),
                         ],

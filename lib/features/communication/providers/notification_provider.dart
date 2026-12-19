@@ -318,6 +318,20 @@ class NotificationProvider extends ChangeNotifier {
     return created;
   }
 
+  /// Membersihkan seluruh state & memutus listener Realtime saat user logout
+  /// agar akun berikutnya tidak mewarisi notifikasi/subscription akun lama.
+  Future<void> resetSessionState() async {
+    await stopRealtimeListener();
+    _notifications = [];
+    _isLoading = false;
+    _errorMessage = null;
+    _selectedType = NotificationType.all;
+    _isPreviewMode = false;
+    _knownNotificationIds.clear();
+    _hasSeededKnownIds = false;
+    _safeNotify();
+  }
+
   // ---------------------------------------------------------------------------
   // HELPER INTERNAL
   // ---------------------------------------------------------------------------

@@ -1,25 +1,34 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/core/theme/app_colors.dart';
 import 'package:swara/core/theme/app_spacing.dart';
 import 'package:swara/core/widgets/swara_widgets.dart';
+import 'package:swara/features/communication/providers/notification_provider.dart';
+import 'package:swara/features/transaction/providers/transaction_provider.dart';
 
-/// Kerangka navigasi utama SWARA dengan 4 tab Material 3 (`NavigationBar`):
+/// Kerangka navigasi utama SWARA dengan 5 tab Material 3 (`NavigationBar`):
 /// 0: Beranda (Explore - PIC Guntur)
 /// 1: Upload (Listing & Survey - PIC Adiwidya)
-/// 2: Chat (Komunikasi & Notifikasi - PIC Indra)
-/// 3: Profil (Auth, KYC, Transaksi & About - PIC Santa & Intan)
+/// 2: Transaksi (Persetujuan Penawaran, Escrow & COD - PIC Intan)
+/// 3: Chat (Komunikasi & Notifikasi - PIC Indra)
+/// 4: Profil (Auth, KYC, Admin & About - PIC Santa)
 class MainShell extends StatefulWidget {
   const MainShell({
     super.key,
     this.exploreTab,
     this.uploadTab,
+    this.transactionsTab,
     this.chatTab,
     this.profileTab,
   });
 
   final Widget? exploreTab;
   final Widget? uploadTab;
+  final Widget? transactionsTab;
   final Widget? chatTab;
   final Widget? profileTab;
 
@@ -31,7 +40,39 @@ class _MainShellState extends State<MainShell> {
   int _selectedIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!SupabaseConfig.isConfigured ||
+          Supabase.instance.client.auth.currentUser == null) {
+        return;
+      }
+      try {
+        unawaited(context.read<NotificationProvider>().initializeAndLoad());
+      } on ProviderNotFoundException {
+        // Aman bila MainShell diuji terisolasi.
+      }
+      try {
+        unawaited(context.read<TransactionProvider>().loadOffers());
+      } on ProviderNotFoundException {
+        // Aman bila MainShell diuji terisolasi.
+      }
+    });
+  }
+
+  int _readPendingTransactionCount(BuildContext context) {
+    try {
+      return context.watch<TransactionProvider>().pendingIncomingCount;
+    } on ProviderNotFoundException {
+      return 0;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final pendingTxCount = _readPendingTransactionCount(context);
+
     final pages = <Widget>[
       widget.exploreTab ?? const _GoldenExplorePreview(),
       widget.uploadTab ??
@@ -41,6 +82,14 @@ class _MainShellState extends State<MainShell> {
             description:
                 'Halaman unggah foto kamera/galeri, estimasi nilai manual, GPS otomatis, dan checklist Validation Survey per kategori.',
             icon: Icons.add_box_rounded,
+          ),
+      widget.transactionsTab ??
+          const _ModulePlaceholder(
+            title: 'Penawaran & Transaksi',
+            moduleLabel: 'Modul Transaksi · Task T12–T14 (PIC: Intan)',
+            description:
+                'Persetujuan penawaran masuk/keluar, penguncian status reserved, pembayaran Escrow (QRIS/OVO/Transfer), dan alur COD.',
+            icon: Icons.receipt_long_rounded,
           ),
       widget.chatTab ??
           const _ModulePlaceholder(
@@ -55,7 +104,7 @@ class _MainShellState extends State<MainShell> {
             title: 'Profil, KYC & Tentang Tim',
             moduleLabel: 'Modul Auth/Profil · Task T04–T05 (PIC: Santa)',
             description:
-                'Status verifikasi KYC (<17 vs >=17 tahun), daftar transaksi Escrow/COD, Panel Admin Escrow, dan Halaman About (Nama & NIM tim).',
+                'Status verifikasi KYC (<17 vs >=17 tahun), Panel Admin Escrow, dan Halaman About (Nama & NIM tim).',
             icon: Icons.person_rounded,
           ),
     ];
@@ -79,20 +128,30 @@ class _MainShellState extends State<MainShell> {
           onDestinationSelected: (index) {
             setState(() => _selectedIndex = index);
           },
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.explore_rounded),
               label: 'Beranda',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.add_circle_rounded),
               label: 'Upload',
             ),
             NavigationDestination(
+              icon: pendingTxCount > 0
+                  ? Badge.count(
+                      count: pendingTxCount,
+                      backgroundColor: AppColors.error,
+                      child: const Icon(Icons.receipt_long_rounded),
+                    )
+                  : const Icon(Icons.receipt_long_rounded),
+              label: 'Transaksi',
+            ),
+            const NavigationDestination(
               icon: Icon(Icons.chat_bubble_rounded),
               label: 'Chat',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.person_rounded),
               label: 'Profil',
             ),

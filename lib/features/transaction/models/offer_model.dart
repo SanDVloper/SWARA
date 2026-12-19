@@ -438,6 +438,8 @@ class OfferModel {
         'value_gap_percent': double.parse(valueGapPercent.toStringAsFixed(2)),
         'logistics_type': logisticsType,
         'status': status,
+        if (paymentMethod != null && paymentMethod!.isNotEmpty)
+          'payment_method': paymentMethod,
       };
 
   Map<String, dynamic> toJson() => {

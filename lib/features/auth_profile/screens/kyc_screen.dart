@@ -47,6 +47,26 @@ class _KycScreenState extends State<KycScreen> {
         _loadExistingDocumentPreview();
       }
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final auth = context.read<AuthProvider>();
+      await auth.refreshProfile();
+      if (!mounted) return;
+      final fresh = auth.currentUser;
+      if (fresh != null) {
+        if (_addressController.text.isEmpty && fresh.fullAddress != null) {
+          _addressController.text = fresh.fullAddress!;
+        }
+        if (_phoneController.text.isEmpty && fresh.phone != null) {
+          _phoneController.text = fresh.phone!;
+        }
+        if (fresh.kycDocUrl != null &&
+            fresh.kycDocUrl!.isNotEmpty &&
+            _existingDocPreviewUrl == null) {
+          await _loadExistingDocumentPreview();
+        }
+      }
+    });
   }
 
   @override
@@ -117,6 +137,10 @@ class _KycScreenState extends State<KycScreen> {
     );
 
     if (!mounted || !success) return;
+    setState(() {
+      _selectedImageBytes = null;
+      _selectedFileName = null;
+    });
     await _loadExistingDocumentPreview();
   }
 

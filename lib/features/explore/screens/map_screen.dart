@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:swara/core/routes/app_routes.dart';
@@ -32,6 +35,75 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted) return;
       context.read<ExploreMapProvider>().loadMapData();
     });
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleActivateGps(ExploreMapProvider provider) async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        await Geolocator.openLocationSettings();
+      } else {
+        final permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.deniedForever) {
+          await Geolocator.openAppSettings();
+        }
+      }
+    } catch (_) {
+      // Lanjut muat ulang peta bila platform tidak mendukung buka pengaturan.
+    }
+    if (!mounted) return;
+    await provider.loadMapData();
+  }
+
+  List<({ExploreItem item, LatLng point})> _spreadOverlappingMarkers(
+    List<ExploreItem> items,
+    String? selectedId,
+  ) {
+    final grouped = <String, List<ExploreItem>>{};
+    for (final item in items) {
+      if (item.lat == null || item.lng == null) continue;
+      final key =
+          '${item.lat!.toStringAsFixed(5)},${item.lng!.toStringAsFixed(5)}';
+      grouped.putIfAbsent(key, () => []).add(item);
+    }
+
+    final placed = <({ExploreItem item, LatLng point})>[];
+    for (final group in grouped.values) {
+      if (group.length == 1) {
+        final item = group.first;
+        placed.add((item: item, point: LatLng(item.lat!, item.lng!)));
+        continue;
+      }
+      // Sebar marker berkoordinat sama dalam lingkaran mikro (~30 meter)
+      // agar seluruh barang di lokasi yang sama tetap dapat dipilih.
+      const radiusDeg = 0.00028;
+      for (var i = 0; i < group.length; i++) {
+        final item = group[i];
+        final angle = (2 * math.pi * i) / group.length;
+        final latOffset = radiusDeg * math.cos(angle);
+        final lngOffset = radiusDeg * math.sin(angle);
+        placed.add((
+          item: item,
+          point: LatLng(item.lat! + latOffset, item.lng! + lngOffset),
+        ));
+      }
+    }
+
+    // Pastikan marker yang sedang terpilih selalu berada di paling atas (z-order).
+    if (selectedId != null) {
+      placed.sort((a, b) {
+        if (a.item.id == selectedId) return 1;
+        if (b.item.id == selectedId) return -1;
+        return 0;
+      });
+    }
+    return placed;
   }
 
   void _recenterToUser(double lat, double lng) {
@@ -67,7 +139,9 @@ class _MapScreenState extends State<MapScreen> {
             message: userLoc.isFallback
                 ? userLoc.statusMessage
                 : 'GPS aktif · ${provider.items.length} barang tersedia di peta',
-            onRetryLocation: provider.isLoading ? null : provider.loadMapData,
+            onRetryLocation: provider.isLoading
+                ? null
+                : () => _handleActivateGps(provider),
           ),
 
           // Peta + 4 Kondisi UI Wajib (Loading, Empty, Error, Content)
@@ -94,7 +168,7 @@ class _MapScreenState extends State<MapScreen> {
                       TileLayer(
                         urlTemplate:
                             'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'id.ac.undiksha.swara',
+                        userAgentPackageName: 'id.ac.undiksha.swara.swara',
                       ),
                       MarkerLayer(
                         markers: [
@@ -105,22 +179,23 @@ class _MapScreenState extends State<MapScreen> {
                             height: 36,
                             child: const _UserLocationMarker(),
                           ),
-                          // Marker setiap barang available yang memiliki koordinat
-                          ...provider.items.map((item) {
+                          // Marker setiap barang available (disebar bila koordinat sama)
+                          ..._spreadOverlappingMarkers(
+                            provider.items,
+                            selected?.id,
+                          ).map((entry) {
+                            final item = entry.item;
                             final isSelected = selected?.id == item.id;
                             return Marker(
-                              point: LatLng(item.lat!, item.lng!),
-                              width: 86,
+                              point: entry.point,
+                              width: 104,
                               height: 44,
                               child: _ItemMapMarker(
                                 distanceKm: item.distanceKm,
                                 isSelected: isSelected,
                                 onTap: () {
                                   provider.selectItem(item);
-                                  _mapController.move(
-                                    LatLng(item.lat!, item.lng!),
-                                    14.0,
-                                  );
+                                  _mapController.move(entry.point, 14.5);
                                 },
                               ),
                             );
@@ -359,6 +434,7 @@ class _MapItemPreviewCard extends StatelessWidget {
         : CurrencyFormatter.formatEstimated(item.estimatedValue);
 
     return SwaraCard(
+      onTap: onViewDetail,
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         mainAxisSize: MainAxisSize.min,

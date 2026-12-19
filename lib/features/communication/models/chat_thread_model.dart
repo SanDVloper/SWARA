@@ -57,6 +57,17 @@ class ChatThreadModel {
 
   bool get isPartnerVerified => partnerKycStatus == 'verified';
   bool get isEscrow => logisticsType == 'ekspedisi';
+  bool get isCod => logisticsType == 'cod';
+  bool get isCompleted =>
+      offerStatus == 'completed' || offerStatus == 'auto_completed';
+  bool get isCodCompleted => isCod && isCompleted;
+  bool get isCodOngoing =>
+      isCod &&
+      (offerStatus == 'pending' ||
+          offerStatus == 'accepted' ||
+          offerStatus == 'shipped');
+  bool get canConfirmCod =>
+      isCod && (offerStatus == 'accepted' || offerStatus == 'shipped');
   bool get hasValueGapWarning => valueGapPercent > 20.0;
   bool get hasUnread => unreadCount > 0;
 

@@ -129,4 +129,78 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('bell-badge-empty')), findsOneWidget);
   });
+
+  testWidgets(
+    'Fitur baru Chat: Long Press Arsip/Buka Arsip & Hapus, Riwayat Pembelian, dan COD Selesai',
+    (tester) async {
+      final authProvider = await createTestAuthenticatedAuthProvider();
+      await tester.pumpWidget(SwaraApp(authProvider: authProvider));
+      await tester.pumpAndSettle();
+
+      // Pindah ke tab Chat & aktifkan Mode Preview
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Aktifkan Mode Preview Chat'));
+      await tester.pumpAndSettle();
+
+      // 1. Uji ikon keranjang -> buka modal Riwayat Pembelian
+      await tester.tap(find.byIcon(Icons.shopping_bag_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Riwayat Pembelian'), findsOneWidget);
+      expect(find.text('Jaket Denim Vintage'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 2. Uji Long Press -> Arsipkan Chat -> cek di tab Arsip -> Buka Arsip
+      await tester.longPress(find.text('Bagus Mahendra'));
+      await tester.pumpAndSettle();
+      expect(find.text('Arsipkan Chat'), findsOneWidget);
+      expect(find.text('Hapus Chat'), findsOneWidget);
+
+      await tester.tap(find.text('Arsipkan Chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bagus Mahendra'), findsNothing);
+
+      // Pindah ke chip Arsip -> Bagus Mahendra tampil
+      await tester.tap(find.textContaining('Arsip (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bagus Mahendra'), findsOneWidget);
+
+      // Long Press di Arsip -> Buka Arsip
+      await tester.longPress(find.text('Bagus Mahendra'));
+      await tester.pumpAndSettle();
+      expect(find.text('Buka Arsip'), findsOneWidget);
+      await tester.tap(find.text('Buka Arsip'));
+      await tester.pumpAndSettle();
+
+      // Kembali ke Utama -> Uji Long Press Hapus Chat dengan dialog konfirmasi
+      await tester.tap(find.textContaining('Utama (3)'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Bagus Mahendra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hapus Chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus Chat?'), findsOneWidget);
+
+      await tester.tap(find.text('Hapus'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bagus Mahendra'), findsNothing);
+
+      // 3. Uji COD: masuk ke Made Wirawan (COD accepted) -> Menunggu COD -> Selesai COD -> COD Selesai
+      await tester.tap(find.text('Made Wirawan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Menunggu COD'), findsOneWidget);
+      expect(find.text('Selesai COD'), findsOneWidget);
+
+      await tester.tap(find.text('Selesai COD'));
+      await tester.pumpAndSettle();
+      expect(find.text('Konfirmasi COD Selesai?'), findsOneWidget);
+
+      await tester.tap(find.text('Ya, COD Selesai'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cod-completed-banner')), findsOneWidget);
+      expect(find.text('COD Selesai'), findsWidgets);
+    },
+  );
 }

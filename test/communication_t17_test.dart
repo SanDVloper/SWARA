@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCPeerConnectionState;
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import 'package:swara/app.dart';
 import 'package:swara/core/theme/app_theme.dart';
 import 'package:swara/features/communication/models/call_signal_model.dart';
 import 'package:swara/features/communication/models/chat_thread_model.dart';
 import 'package:swara/features/communication/providers/call_provider.dart';
+import 'package:swara/features/communication/providers/communication_provider.dart';
 import 'package:swara/features/communication/repositories/call_repository.dart';
+import 'package:swara/features/communication/screens/voice_call_screen.dart';
 import 'package:swara/features/communication/widgets/incoming_call_banner.dart';
 
 import 'helpers/test_auth_helper.dart';
@@ -24,6 +28,42 @@ class _FakeDeniedMicCallRepository extends CallRepository {
 
   @override
   Future<MicPermissionResult> ensureMicrophonePermission() async => result;
+}
+
+class _FakeFailingConnectionCallRepository extends CallRepository {
+  _FakeFailingConnectionCallRepository(this.stepException);
+
+  final CallStepException stepException;
+
+  @override
+  bool get isAuthenticated => true;
+
+  @override
+  String? get currentUserId => 'user-test-2';
+
+  @override
+  Future<MicPermissionResult> ensureMicrophonePermission() async =>
+      MicPermissionResult.granted;
+
+  @override
+  Future<void> joinSignalChannel(
+    String offerId, {
+    required void Function(CallSignalMessage signal) onSignal,
+    bool throwOnFailure = false,
+  }) async {
+    if (stepException.step == 'channel_not_subscribed' && throwOnFailure) {
+      throw stepException;
+    }
+  }
+
+  @override
+  Future<void> startCallerSession({
+    required String offerId,
+    required String callerName,
+    required void Function(RTCPeerConnectionState state) onConnectionState,
+  }) async {
+    throw stepException;
+  }
 }
 
 ChatThreadModel _sampleThread() {
@@ -153,6 +193,96 @@ void main() {
         provider.dispose();
       },
     );
+
+    test(
+      'buildRtcConfiguration memuat STUN utama+cadangan serta TURN opsional dari env',
+      () {
+        final defaultConfig = CallRepository.buildRtcConfiguration(
+          envOverride: const {},
+        );
+        final defaultServers =
+            defaultConfig['iceServers'] as List<Map<String, dynamic>>;
+        expect(defaultServers.length, 2);
+        expect(defaultServers[0]['urls'], 'stun:stun.l.google.com:19302');
+        expect(defaultServers[1]['urls'], 'stun:stun1.l.google.com:19302');
+        expect(defaultConfig['sdpSemantics'], 'unified-plan');
+
+        final withTurn = CallRepository.buildRtcConfiguration(
+          envOverride: const {
+            'TURN_URL': 'turn:relay.swara.local:3478',
+            'TURN_USERNAME': 'swara_user',
+            'TURN_CREDENTIAL': 'secret_pass',
+          },
+        );
+        final turnServers =
+            withTurn['iceServers'] as List<Map<String, dynamic>>;
+        expect(turnServers.length, 3);
+        expect(turnServers[2]['urls'], 'turn:relay.swara.local:3478');
+        expect(turnServers[2]['username'], 'swara_user');
+        expect(turnServers[2]['credential'], 'secret_pass');
+      },
+    );
+
+    test(
+      'error WebRTC / signaling saat mikrofon sudah diizinkan menampilkan penyebab asli tanpa flag izin mikrofon ditolak',
+      () async {
+        final provider = CallProvider(
+          callRepository: _FakeFailingConnectionCallRepository(
+            const CallStepException(
+              step: 'channel_not_subscribed',
+              userMessage:
+                  'Saluran sinyal Supabase Realtime belum tersambung (timedOut).',
+            ),
+          ),
+        );
+
+        await provider.startOutgoingCall(_sampleThread());
+
+        expect(provider.status, CallStatus.error);
+        expect(provider.isMicPermissionDenied, isFalse);
+        expect(
+          provider.errorMessage,
+          contains('Saluran sinyal Supabase Realtime belum tersambung'),
+        );
+
+        provider.dispose();
+      },
+    );
+
+    test(
+      'IncomingCallOffer menormalisasi sdp_type dan kebal terhadap penimpaan payload[type]=broadcast oleh Supabase',
+      () {
+        final fromSupabaseBroadcast = IncomingCallOffer.fromPayload({
+          'offer_id': 'offer-123',
+          'sender_id': 'user-a',
+          'caller_name': 'Ayu Pratiwi',
+          'sdp': 'v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\n',
+          'type': 'broadcast', // ditimpa oleh Supabase realtime_client
+          'sdp_type': 'offer',
+        });
+        expect(fromSupabaseBroadcast.sdpType, 'offer');
+
+        final legacyBroadcastOnly = IncomingCallOffer.fromPayload({
+          'offer_id': 'offer-123',
+          'sender_id': 'user-a',
+          'caller_name': 'Ayu Pratiwi',
+          'sdp': 'v=0\r\n',
+          'type': 'broadcast',
+        });
+        expect(legacyBroadcastOnly.sdpType, 'offer');
+        expect(legacyBroadcastOnly.toJson().containsKey('type'), isFalse);
+        expect(legacyBroadcastOnly.toJson()['sdp_type'], 'offer');
+
+        expect(
+          IncomingCallOffer.normalizeSdpType('broadcast', fallback: 'answer'),
+          'answer',
+        );
+        expect(
+          IncomingCallOffer.normalizeSdpType(null, fallback: 'offer'),
+          'offer',
+        );
+      },
+    );
   });
 
   group('UI VoiceCallScreen & IncomingCallBanner T17', () {
@@ -243,6 +373,51 @@ void main() {
         await tester.tap(find.text('Tolak'));
         expect(accepted, isTrue);
         expect(rejected, isTrue);
+      },
+    );
+
+    testWidgets(
+      'VoiceCallScreen memisahkan judul error Koneksi Panggilan Gagal vs Izin Mikrofon Diperlukan',
+      (tester) async {
+        final failingProvider = CallProvider(
+          callRepository: _FakeFailingConnectionCallRepository(
+            const CallStepException(
+              step: 'channel_not_subscribed',
+              userMessage:
+                  'Saluran sinyal Supabase Realtime belum tersambung (timedOut).',
+            ),
+          ),
+        );
+
+        final thread = _sampleThread();
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<CommunicationProvider>(
+                create: (_) => CommunicationProvider(),
+              ),
+              ChangeNotifierProvider<CallProvider>.value(
+                value: failingProvider,
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light,
+              home: VoiceCallScreen(
+                args: VoiceCallArgs(thread: thread, autoStartOutgoing: true),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        expect(find.text('Koneksi Panggilan Gagal'), findsOneWidget);
+        expect(find.text('Izin Mikrofon Diperlukan'), findsNothing);
+        expect(
+          find.textContaining('Saluran sinyal Supabase Realtime belum tersambung'),
+          findsOneWidget,
+        );
       },
     );
   });

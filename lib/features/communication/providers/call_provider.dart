@@ -188,18 +188,23 @@ class CallProvider extends ChangeNotifier {
       await _callRepository.joinSignalChannel(
         thread.offerId,
         onSignal: _handleSignalMessage,
+        throwOnFailure: true,
       );
       await _callRepository.startCallerSession(
         offerId: thread.offerId,
         callerName: _callRepository.currentUserDisplayName,
         onConnectionState: _handlePeerConnectionState,
       );
-    } catch (error) {
+    } catch (error, stackTrace) {
       await _callRepository.closePeerConnection();
       _status = CallStatus.error;
-      _errorMessage =
-          'Gagal memulai panggilan suara. Periksa koneksi internet dan mikrofon perangkatmu.';
-      debugPrint('SWARA CallProvider startOutgoingCall error: $error');
+      _errorMessage = _describeCallError(
+        error,
+        fallbackPrefix: 'Gagal memulai panggilan suara',
+      );
+      debugPrint(
+        'SWARA CallProvider startOutgoingCall error: $error\n$stackTrace',
+      );
       _safeNotify();
     }
   }
@@ -232,8 +237,14 @@ class CallProvider extends ChangeNotifier {
   }
 
   /// Menerima panggilan suara masuk (`incomingRinging` -> `connected`).
+  ///
+  /// Juga mendukung retry langsung apabila percobaan menerima sebelumnya gagal
+  /// (`status == CallStatus.error` namun `_incomingOffer` masih tersimpan).
   Future<void> acceptCall() async {
-    if (_status != CallStatus.incomingRinging) return;
+    final canAccept =
+        _status == CallStatus.incomingRinging ||
+        (_status == CallStatus.error && _incomingOffer != null);
+    if (!canAccept) return;
 
     _errorMessage = null;
     _micPermissionResult = null;
@@ -244,9 +255,10 @@ class CallProvider extends ChangeNotifier {
     }
 
     final offer = _incomingOffer;
-    if (offer == null) {
+    if (offer == null || offer.offerId.trim().isEmpty || offer.sdp.trim().isEmpty) {
       _status = CallStatus.error;
-      _errorMessage = 'Data panggilan masuk tidak ditemukan.';
+      _errorMessage =
+          'SDP Offer panggilan masuk kosong atau sudah kedaluwarsa. Minta lawan bicara menelepon ulang.';
       _safeNotify();
       return;
     }
@@ -255,17 +267,26 @@ class CallProvider extends ChangeNotifier {
     if (!hasPermission) return;
 
     try {
+      // Pastikan channel broadcast call:<offer_id> berstatus subscribed
+      // sebelum mengirim SDP Answer dan ICE candidates.
+      await _callRepository.joinSignalChannel(
+        offer.offerId,
+        onSignal: _handleSignalMessage,
+        throwOnFailure: true,
+      );
       await _callRepository.acceptIncomingOffer(
         incomingCall: offer,
         onConnectionState: _handlePeerConnectionState,
       );
       _markConnected();
-    } catch (error) {
-      await _callRepository.closePeerConnection();
+    } catch (error, stackTrace) {
+      await _callRepository.closePeerConnection(clearPendingCandidates: false);
       _status = CallStatus.error;
-      _errorMessage =
-          'Gagal menyambungkan panggilan suara. Coba terima kembali beberapa saat lagi.';
-      debugPrint('SWARA CallProvider acceptCall error: $error');
+      _errorMessage = _describeCallError(
+        error,
+        fallbackPrefix: 'Gagal menyambungkan panggilan masuk',
+      );
+      debugPrint('SWARA CallProvider acceptCall error: $error\n$stackTrace');
       _safeNotify();
     }
   }
@@ -377,6 +398,9 @@ class CallProvider extends ChangeNotifier {
     switch (signal.event) {
       case CallSignalEvent.callOffer:
         if (isCallActive) return;
+        debugPrint(
+          'SWARA WebRTC payload offer diterima: keys=${signal.payload.keys.toList()}',
+        );
         final offer = IncomingCallOffer.fromPayload(signal.payload);
         if (offer.offerId.isEmpty || offer.sdp.isEmpty) return;
 
@@ -397,7 +421,14 @@ class CallProvider extends ChangeNotifier {
 
       case CallSignalEvent.callAnswer:
         final sdp = signal.payload['sdp']?.toString() ?? '';
-        final type = signal.payload['type']?.toString() ?? 'answer';
+        final type = IncomingCallOffer.normalizeSdpType(
+          signal.payload['sdp_type'] ?? signal.payload['type'],
+          fallback: 'answer',
+        );
+        debugPrint(
+          'SWARA WebRTC payload answer diterima: keys=${signal.payload.keys.toList()}, '
+          'sdpType=$type, sdpLen=${sdp.length}',
+        );
         if (sdp.isEmpty) return;
 
         unawaited(
@@ -408,11 +439,16 @@ class CallProvider extends ChangeNotifier {
                   _markConnected();
                 }
               })
-              .catchError((Object error) {
+              .catchError((Object error, StackTrace stackTrace) {
                 if (_isDisposed) return;
                 _status = CallStatus.error;
-                _errorMessage = 'Gagal menyelesaikan negosiasi audio WebRTC.';
-                debugPrint('SWARA CallProvider answer error: $error');
+                _errorMessage = _describeCallError(
+                  error,
+                  fallbackPrefix: 'Gagal memproses jawaban audio WebRTC',
+                );
+                debugPrint(
+                  'SWARA CallProvider answer error: $error\n$stackTrace',
+                );
                 _safeNotify();
               }),
         );
@@ -491,6 +527,17 @@ class CallProvider extends ChangeNotifier {
       _startDurationTimer();
       _safeNotify();
     }
+
+    // Pastikan routing audio (mikrofon, remote track, & speakerphone Android)
+    // diterapkan secara eksplisit saat panggilan berstatus connected.
+    if (!_isPreviewCall && _callRepository.isAuthenticated) {
+      unawaited(
+        _callRepository.applyConnectedAudioRouting(
+          muted: _isMuted,
+          speakerOn: _isSpeakerOn,
+        ),
+      );
+    }
   }
 
   void _startDurationTimer() {
@@ -546,6 +593,19 @@ class CallProvider extends ChangeNotifier {
     } catch (error) {
       debugPrint('SWARA CallProvider gagal menyimpan call_log: $error');
     }
+  }
+
+  String _describeCallError(Object error, {required String fallbackPrefix}) {
+    if (error is CallStepException) {
+      return error.userMessage;
+    }
+    final detail = error.toString().replaceAll('\n', ' ').trim();
+    if (detail.isEmpty) {
+      return '$fallbackPrefix. Periksa koneksi internet perangkatmu.';
+    }
+    final clipped =
+        detail.length <= 160 ? detail : '${detail.substring(0, 160)}...';
+    return '$fallbackPrefix ($clipped).';
   }
 
   void _safeNotify() {

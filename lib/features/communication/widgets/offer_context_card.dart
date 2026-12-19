@@ -69,9 +69,9 @@ class _OfferContextCardState extends State<OfferContextCard> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final thread = widget.thread;
-    final (statusLabel, statusTone) = OfferBadgeHelper.statusMeta(
-      thread.offerStatus,
-    );
+    final (statusLabel, statusTone) = thread.isCodCompleted
+        ? ('COD Selesai', SwaraBadgeTone.success)
+        : OfferBadgeHelper.statusMeta(thread.offerStatus);
 
     final hasGapWarning = _checkValueGap(thread);
     final gapPercent = _resolveGapPercent(thread);
@@ -164,7 +164,13 @@ class _OfferContextCardState extends State<OfferContextCard> {
                           ? Icons.verified_user_rounded
                           : Icons.handshake_rounded,
                     ),
-                    SwaraBadge(label: statusLabel, tone: statusTone),
+                    SwaraBadge(
+                      label: statusLabel,
+                      tone: statusTone,
+                      icon: thread.isCodCompleted
+                          ? Icons.check_circle_rounded
+                          : null,
+                    ),
                   ],
                 ),
 

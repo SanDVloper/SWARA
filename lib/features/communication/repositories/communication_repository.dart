@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:swara/core/config/supabase_config.dart';
 import 'package:swara/features/communication/models/chat_thread_model.dart';
@@ -281,6 +282,90 @@ class CommunicationRepository {
         .eq('is_read', false);
   }
 
+  /// Memantau perubahan status `offers` secara real-time untuk satu `offerId`
+  /// (misal saat transaksi COD dikonfirmasi selesai oleh lawan bicara).
+  Stream<String?> watchOfferStatus(String offerId) {
+    if (!isAuthenticated) return const Stream.empty();
+    return _client
+        .from('offers')
+        .stream(primaryKey: ['id'])
+        .eq('id', offerId)
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          return rows.first['status']?.toString();
+        });
+  }
+
+  /// Mengonfirmasi transaksi COD selesai pada tabel `public.offers`
+  /// (`status = 'completed'`) tanpa mengubah skema database tim.
+  Future<void> confirmCodCompleted(String offerId) async {
+    final userId = currentUserId;
+    if (userId == null) {
+      throw StateError('Pengguna belum login.');
+    }
+
+    await _client
+        .from('offers')
+        .update({
+          'status': 'completed',
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', offerId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // A2. PENYIMPANAN LOKAL FLAG ARSIP & SOFT-DELETE CHAT (SHARED PREFERENCES)
+  // ---------------------------------------------------------------------------
+
+  String _storageKey(String prefix, String userId) => '${prefix}_$userId';
+
+  Future<SharedPreferences?> _getPrefsSafely() async {
+    try {
+      return await SharedPreferences.getInstance().timeout(
+        const Duration(milliseconds: 300),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Memuat daftar `offerId` yang diarsipkan dan yang disembunyikan (soft-delete)
+  /// secara lokal per user menggunakan `SharedPreferences` tanpa mengubah SQL.
+  Future<({Set<String> archivedIds, Set<String> deletedIds})>
+  loadLocalChatFlags(String userId) async {
+    final prefs = await _getPrefsSafely();
+    if (prefs == null) {
+      return (archivedIds: <String>{}, deletedIds: <String>{});
+    }
+    final archived =
+        prefs.getStringList(_storageKey('swara_archived_chats', userId)) ??
+        const [];
+    final deleted =
+        prefs.getStringList(_storageKey('swara_deleted_chats', userId)) ??
+        const [];
+    return (archivedIds: archived.toSet(), deletedIds: deleted.toSet());
+  }
+
+  /// Menyimpan daftar `offerId` yang diarsipkan ke penyimpanan lokal perangkat.
+  Future<void> saveArchivedChatIds(String userId, Set<String> ids) async {
+    final prefs = await _getPrefsSafely();
+    if (prefs == null) return;
+    await prefs.setStringList(
+      _storageKey('swara_archived_chats', userId),
+      ids.toList(),
+    );
+  }
+
+  /// Menyimpan daftar `offerId` yang dihapus/disembunyikan (soft-delete) secara lokal.
+  Future<void> saveDeletedChatIds(String userId, Set<String> ids) async {
+    final prefs = await _getPrefsSafely();
+    if (prefs == null) return;
+    await prefs.setStringList(
+      _storageKey('swara_deleted_chats', userId),
+      ids.toList(),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // B. MODE PREVIEW LOKAL (HANYA AKTIF JIKA SESI LOGIN BELUM TERSEDIA)
   // ---------------------------------------------------------------------------
@@ -525,6 +610,19 @@ class CommunicationRepository {
     if (threadIndex != -1 && _previewThreads![threadIndex].unreadCount > 0) {
       _previewThreads![threadIndex] = _previewThreads![threadIndex].copyWith(
         unreadCount: 0,
+      );
+    }
+  }
+
+  /// Menandai transaksi COD pada Mode Preview lokal sebagai selesai (`completed`).
+  void markPreviewCodCompleted(String offerId) {
+    _ensurePreviewData();
+    final threadIndex = _previewThreads!.indexWhere(
+      (t) => t.offerId == offerId,
+    );
+    if (threadIndex != -1) {
+      _previewThreads![threadIndex] = _previewThreads![threadIndex].copyWith(
+        offerStatus: 'completed',
       );
     }
   }

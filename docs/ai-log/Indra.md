@@ -41,3 +41,57 @@
   - Membangun UI anti-slop `NotificationTile` & `NotificationsScreen`, menyinkronkan badge angka lonceng di `ChatListScreen` & `ChatRoomScreen`, mendaftarkan provider & route `AppRoutes.notifications`, serta menambahkan unit/widget test di `test/communication_t18_test.dart`.
   - File diubah/dibuat: `lib/features/communication/` (`notification_model.dart`, `local_notification_service.dart`, `notification_repository.dart`, `notification_provider.dart`, `notification_tile.dart`, `notifications_screen.dart`, `chat_list_screen.dart`, `chat_room_screen.dart`), `lib/app.dart`, `lib/core/routes/app_routes.dart`, `test/communication_t18_test.dart`, `docs/TASKS.md`, `docs/ai-log/Indra.md`.
 - **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji Pusat Notifikasi, filter kategori, Tandai Semua, simulasi notifikasi lokal, & sinkronisasi badge lonceng di HP/Emulator]
+
+### 2026-12-19 | T17 - Perbaikan Audio WebRTC (Audio Routing, Remote Track, Antrean ICE & STUN/TURN)
+- **Prompt Asli:** "Halo, saya Putu Indra Mahardika (Indra), PIC modul komunikasi proyek SWARA. Saat pengujian panggilan suara sungguhan (T17) di dua HP Android (jaringan 4G dan izin Mikrofon sudah berstatus Diizinkan), panggilan berhasil diterima dan tersambung, tetapi lawan bicara tidak mendengar suara satu sama lain. Tolong periksa dan perbaiki file `lib/features/communication/repositories/call_repository.dart` dan `lib/features/communication/providers/call_provider.dart`..."
+- **Tindakan Agen:**
+  - Memperbaiki bug penghapusan antrean `_pendingRemoteCandidates` pada `acceptIncomingOffer()` (kandidat ICE pemanggil yang datang saat dering kini dipertahankan) dan memastikan local/remote audio track (`onTrack` + fallback `onAddStream`) selalu diaktifkan (`enabled = true`).
+  - Memanggil `applyConnectedAudioRouting()` (mute, remote audio track, & `Helper.setSpeakerphoneOn`) secara eksplisit saat status masuk `connected` di `CallProvider` serta menambahkan log diagnostik `debugPrint` untuk `onConnectionState`, `onIceConnectionState`, `onTrack`, dan `ice_candidate`.
+  - Menambahkan STUN cadangan (`stun:stun1.l.google.com:19302`) dan dukungan opsional TURN server via `.env` (`TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL`) + template di `.env.example` serta unit test konfigurasi ICE.
+  - File diubah: `lib/features/communication/repositories/call_repository.dart`, `lib/features/communication/providers/call_provider.dart`, `.env.example`, `test/communication_t17_test.dart`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji ulang panggilan suara 2 HP Android (Wi-Fi/4G) & mengecek log diagnostik `SWARA WebRTC:` di konsol]
+
+### 2026-12-19 | T19 - Perbaikan Konfigurasi Gradle & Build APK Release Android
+- **Prompt Asli:** "build aplikasinya ya"
+- **Tindakan Agen:**
+  - Memperbaiki kegagalan build `assembleRelease` akibat OOM JVM (`-Xmx8G` di RAM 7 GB) dengan menyetel `-Xmx2G -XX:MaxMetaspaceSize=768m` dan `org.gradle.workers.max=2` di `android/gradle.properties`.
+  - Memperbarui `compileSdk = 37` dan mengaktifkan `isCoreLibraryDesugaringEnabled = true` (`desugar_jdk_libs:2.1.4`) di `android/app/build.gradle.kts` untuk kompatibilitas `flutter_local_notifications` & `permission_handler_android`.
+  - Berhasil membangun APK Release (`build/app/outputs/flutter-apk/app-release.apk`, 91.8 MB).
+  - File diubah: `android/gradle.properties`, `android/app/build.gradle.kts`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah menginstal `app-release.apk` di HP Android fisik dan memastikan aplikasi berjalan normal]
+
+### 2026-12-19 | T17 - Diagnosa & Perbaikan Error "Panggilan Gagal" saat Penerima Menekan Terima
+- **Prompt Asli:** "Halo, saya Putu Indra Mahardika (Indra), PIC modul komunikasi proyek SWARA (T17). Saat pengujian di dua HP Android (jaringan 4G, izin Mikrofon sudah Diizinkan), ketika penerima menekan Terima, layar VoiceCallScreen langsung menampilkan error: 'Panggilan Gagal' -> 'Akses Mikrofon / Koneksi Diperlukan: Gagal menyambungkan panggilan suara. Coba terima kembali beberapa saat lagi.' Tolong diagnosa dan perbaiki..."
+- **Tindakan Agen:**
+  - Mengembalikan `_audioConstraints` ke `{'audio': true, 'video': false}` yang kompatibel penuh dengan `flutter_webrtc` Android, menambahkan `CallStepException` + `debugPrint` stack trace penuh agar error asli (`getUserMedia`, `setRemoteDescription`, `sdp_offer_empty`, `channel_not_subscribed`) tampil jelas di UI & log.
+  - Melacak status `_isChannelSubscribed` di `CallRepository` dan memastikan `joinSignalChannel(..., throwOnFailure: true)` sudah berstatus `subscribed` sebelum `acceptIncomingOffer()` mengirim `call_answer` / `ice_candidate`, serta mempertahankan `_incomingOffer` saat retry.
+  - Memisahkan judul & ikon fallback di `VoiceCallScreen`: `'Izin Mikrofon Diperlukan'` (bila izin ditolak) vs `'Koneksi Panggilan Gagal'` (bila izin sudah granted namun koneksi/signaling gagal), ditambah unit test.
+  - File diubah: `call_repository.dart`, `call_provider.dart`, `voice_call_screen.dart`, `test/communication_t17_test.dart`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji terima panggilan ulang di 2 HP Android dan mengecek status/detail error di layar & konsol]
+
+### 2026-12-19 | T17 - Perbaikan Konflik Key `payload['type']` Supabase Broadcast pada SDP Offer/Answer
+- **Prompt Asli:** "Halo, saya Putu Indra Mahardika (Indra), PIC modul komunikasi proyek SWARA (T17). Berkat pesan error diagnostik yang baru ditambahkan, penyebab pasti error sudah muncul di layar saat menguji panggilan (terutama di Web/Chrome): 'Gagal memasang SDP Offer lawan bicara (TypeError: Failed to execute setRemoteDescription on RTCPeerConnection: Failed to read the type property from RTCSessionDescriptionInit).' Tolong periksa dan perbaiki serialisasi/deserialisasi SDP Offer & Answer..."
+- **Tindakan Agen:**
+  - Menemukan akar masalah di `realtime_client` (`realtime_channel.dart:792`) yang menimpa `payload['type'] = 'broadcast'` saat `sendBroadcastMessage()`, sehingga nilai `'broadcast'` masuk ke `RTCSessionDescription` dan ditolak WebRTC (`RTCSdpType` hanya menerima `'offer'`/`'answer'`).
+  - Mengganti key payload SDP dari `'type'` menjadi `'sdp_type'`, menambahkan normalisasi `IncomingCallOffer.normalizeSdpType()`, memaksa `'offer'` pada `acceptIncomingOffer()` & `'answer'` pada `handleRemoteAnswer()` dengan urutan `RTCSessionDescription(sdp, type)`, serta validasi + `debugPrint` payload.
+  - Menambahkan unit test ketahanan deserialisasi terhadap `payload['type'] == 'broadcast'` dan memverifikasi `flutter analyze` & `flutter test`.
+  - File diubah: `call_signal_model.dart`, `call_repository.dart`, `call_provider.dart`, `test/communication_t17_test.dart`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji ulang panggilan suara Web/Chrome <-> Android & Android <-> Android]
+
+### 2026-12-19 | T17 - Perbaikan Remote Audio Playback & Izin Mikrofon Web/Chrome
+- **Prompt Asli:** "perbaiki"
+- **Tindakan Agen:**
+  - Menambahkan `_webRemoteAudioRenderer` (`RTCVideoRenderer`) khusus `kIsWeb` di `CallRepository` (beserta fallback `_attachTrackAsRemoteStream` bila `event.streams` kosong & pembersihan pada `closePeerConnection()`) agar browser Chrome membuat elemen `<audio autoplay>` dan memutar suara lawan bicara.
+  - Melewati `permission_handler` saat `kIsWeb` pada `ensureMicrophonePermission()` agar izin mikrofon ditangani langsung oleh popup native browser `getUserMedia()`.
+  - Memverifikasi `flutter analyze` & `flutter test` lulus tanpa error.
+  - File diubah: `lib/features/communication/repositories/call_repository.dart`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah uji panggilan suara 2 arah Chrome <-> Android & Android <-> Android]
+
+### 2026-12-19 | T16 - Fitur Arsip/Hapus Chat (Long Press), Riwayat Pembelian & Indikator COD Selesai
+- **Prompt Asli:** "Halo, saya Putu Indra Mahardika (Indra), PIC modul komunikasi proyek SWARA (T16–T18). Masalah WebRTC audio (T17) sudah beres setelah pemasangan TURN server. Sekarang tolong tambahkan 3 fitur baru pada modul chat (`lib/features/communication/`) agar bisa langsung diuji: 1. Aksi Arsip & Hapus Chat dengan Tekan Lama (Long Press)... 2. Ikon Keranjang Riwayat Pembelian di Header Tampilan Chat... 3. Indikator Status 'COD Selesai' di Dalam Ruang Chat... 4. Verifikasi & Build Aplikasi (`flutter build apk --debug`)..."
+- **Tindakan Agen:**
+  - Menambahkan penyimpanan flag arsip & soft-delete lokal (`SharedPreferences` per user, tanpa mengubah skema SQL), `watchOfferStatus()` Realtime, serta `confirmCodCompleted()` di `CommunicationRepository` & `CommunicationProvider`.
+  - Menambahkan `onLongPress` Bottom Sheet (Arsipkan/Buka Arsip + Hapus Chat dengan konfirmasi), tab chip `Utama`/`Arsip`, dan ikon keranjang `Icons.shopping_bag_rounded` → modal `PurchaseHistorySheet` di `ChatListScreen`.
+  - Menambahkan `CodStatusBanner` (`Menunggu COD` + aksi `Selesai COD` → banner hijau `COD Selesai` dengan `Icons.check_circle_rounded`) di `ChatRoomScreen`, widget test baru, serta build APK debug.
+  - File diubah/dibuat: `chat_thread_model.dart`, `communication_repository.dart`, `communication_provider.dart`, `chat_list_screen.dart`, `chat_room_screen.dart`, `offer_context_card.dart`, `purchase_history_sheet.dart`, `cod_status_banner.dart`, `test/communication_t16_test.dart`, `docs/ai-log/Indra.md`.
+- **Verifikasi Mahasiswa:** [Diisi mahasiswa setelah menginstal `app-debug.apk` di HP Android dan menguji Long Press Arsip/Hapus, Riwayat Pembelian, & COD Selesai]
